@@ -3,7 +3,10 @@ package importexport
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/emersion/go-imap/v2"
 )
 
 func TestMaildirFolderName(t *testing.T) {
@@ -67,6 +70,54 @@ func TestDestinationFolderName(t *testing.T) {
 		if got := destinationFolderName(tc.remote, tc.delim); got != tc.want {
 			t.Errorf("destinationFolderName(%q, %q) = %q, want %q", tc.remote, tc.delim, got, tc.want)
 		}
+	}
+}
+
+func TestPlanRemoteMailboxesGmail(t *testing.T) {
+	list := func(name string, attrs ...imap.MailboxAttr) *imap.ListData {
+		return &imap.ListData{Mailbox: name, Delim: '/', Attrs: attrs}
+	}
+	items := []*imap.ListData{
+		list("[Gmail]", imap.MailboxAttrNoSelect),
+		list("[Gmail]/All Mail", imap.MailboxAttrAll),
+		list("[Gmail]/Drafts", imap.MailboxAttrDrafts),
+		list("[Gmail]/Important", imap.MailboxAttrImportant),
+		list("[Gmail]/Sent Mail", imap.MailboxAttrSent),
+		list("[Gmail]/Spam", imap.MailboxAttrJunk),
+		list("[Gmail]/Starred", imap.MailboxAttrFlagged),
+		list("[Gmail]/Trash", imap.MailboxAttrTrash),
+		list("INBOX"),
+		list("Receipts"),
+		list("Travel/2026"),
+	}
+	want := []remoteMailbox{
+		{name: "INBOX", destination: "INBOX"},
+		{name: "Receipts", destination: "Receipts"},
+		{name: "Travel/2026", destination: "Travel/2026"},
+		{name: "[Gmail]/Drafts", destination: "Drafts"},
+		{name: "[Gmail]/Sent Mail", destination: "Sent"},
+		{name: "[Gmail]/Spam", destination: "Junk"},
+		{name: "[Gmail]/Trash", destination: "Trash"},
+		{name: "[Gmail]/All Mail", destination: "Archive"},
+	}
+	if got := planRemoteMailboxes(items); !slices.Equal(got, want) {
+		t.Fatalf("plan = %+v\nwant %+v", got, want)
+	}
+}
+
+func TestPlanRemoteMailboxesWithoutSpecialUse(t *testing.T) {
+	items := []*imap.ListData{
+		{Mailbox: "INBOX.Sent Items", Delim: '.'},
+		{Mailbox: "INBOX.Clients.Acme", Delim: '.'},
+		{Mailbox: "INBOX", Delim: '.'},
+	}
+	want := []remoteMailbox{
+		{name: "INBOX", destination: "INBOX"},
+		{name: "INBOX.Clients.Acme", destination: "Clients/Acme"},
+		{name: "INBOX.Sent Items", destination: "Sent"},
+	}
+	if got := planRemoteMailboxes(items); !slices.Equal(got, want) {
+		t.Fatalf("plan = %+v\nwant %+v", got, want)
 	}
 }
 

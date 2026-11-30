@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -495,23 +496,45 @@ func (w *ImportWorker) importIMAP(ctx context.Context, job importJob, mbox *ent.
 			mailboxes = []string{mailboxName}
 		}
 	}
-	delim := remoteDelimiter(client)
-	if len(mailboxes) == 0 {
-		mailboxes, delim, err = listRemoteMailboxes(client)
-		if err != nil {
-			return err
-		}
+	plan, err := remoteImportPlan(client, mailboxes)
+	if err != nil {
+		return err
 	}
-	for _, mailboxName := range mailboxes {
-		folderID, err := w.ensureFolder(ctx, folders, job.MailboxID, destinationFolderName(mailboxName, delim))
+	for _, remote := range plan {
+		folderID, err := w.ensureFolder(ctx, folders, job.MailboxID, remote.destination)
 		if err != nil {
 			return err
 		}
-		if err := w.importIMAPMailbox(ctx, client, mailboxName, job.MailboxID, folderID, mbox.PrimaryAddress, progress); err != nil {
+		if err := w.importIMAPMailbox(ctx, client, remote.name, job.MailboxID, folderID, mbox.PrimaryAddress, progress); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+type remoteMailbox struct {
+	name        string
+	destination string
+}
+
+func remoteImportPlan(client *imapclient.Client, explicit []string) ([]remoteMailbox, error) {
+	if len(explicit) > 0 {
+		delim := remoteDelimiter(client)
+		plan := make([]remoteMailbox, 0, len(explicit))
+		for _, name := range explicit {
+			plan = append(plan, remoteMailbox{name: name, destination: destinationFolderName(name, delim)})
+		}
+		return plan, nil
+	}
+	var options *imap.ListOptions
+	if client.Caps().Has(imap.CapSpecialUse) {
+		options = &imap.ListOptions{ReturnSpecialUse: true}
+	}
+	items, err := client.List("", "*", options).Collect()
+	if err != nil {
+		return nil, err
+	}
+	return planRemoteMailboxes(items), nil
 }
 
 func remoteDelimiter(client *imapclient.Client) string {
@@ -522,31 +545,84 @@ func remoteDelimiter(client *imapclient.Client) string {
 	return string(items[0].Delim)
 }
 
-func listRemoteMailboxes(client *imapclient.Client) ([]string, string, error) {
-	items, err := client.List("", "*", nil).Collect()
-	if err != nil {
-		return nil, "", err
+const (
+	importRankInbox = iota
+	importRankUser
+	importRankSpecial
+	importRankAllMail
+)
+
+func planRemoteMailboxes(items []*imap.ListData) []remoteMailbox {
+	type ranked struct {
+		remoteMailbox
+		rank int
 	}
-	delim := "/"
-	names := make([]string, 0, len(items))
+	var candidates []ranked
 	for _, item := range items {
+		if skipRemoteMailbox(item.Attrs) {
+			continue
+		}
+		delim := "/"
 		if item.Delim != 0 {
 			delim = string(item.Delim)
 		}
-		if hasMailboxAttr(item.Attrs, imap.MailboxAttrNoSelect) {
-			continue
+		destination, rank := remoteDestination(item.Mailbox, delim, item.Attrs)
+		candidates = append(candidates, ranked{remoteMailbox: remoteMailbox{name: item.Mailbox, destination: destination}, rank: rank})
+	}
+	if len(candidates) == 0 {
+		return []remoteMailbox{{name: "INBOX", destination: "INBOX"}}
+	}
+	slices.SortStableFunc(candidates, func(a, b ranked) int { return a.rank - b.rank })
+	plan := make([]remoteMailbox, 0, len(candidates))
+	for _, candidate := range candidates {
+		plan = append(plan, candidate.remoteMailbox)
+	}
+	return plan
+}
+
+func skipRemoteMailbox(attrs []imap.MailboxAttr) bool {
+	for _, skipped := range []imap.MailboxAttr{imap.MailboxAttrNoSelect, imap.MailboxAttrNonExistent, imap.MailboxAttrFlagged, imap.MailboxAttrImportant} {
+		if hasMailboxAttr(attrs, skipped) {
+			return true
 		}
-		names = append(names, item.Mailbox)
 	}
-	if len(names) == 0 {
-		names = []string{"INBOX"}
+	return false
+}
+
+var specialUseFolders = []struct {
+	attr   imap.MailboxAttr
+	folder string
+}{
+	{imap.MailboxAttrSent, "Sent"},
+	{imap.MailboxAttrDrafts, "Drafts"},
+	{imap.MailboxAttrJunk, "Junk"},
+	{imap.MailboxAttrTrash, "Trash"},
+	{imap.MailboxAttrArchive, "Archive"},
+}
+
+func remoteDestination(name string, delim string, attrs []imap.MailboxAttr) (string, int) {
+	if hasMailboxAttr(attrs, imap.MailboxAttrAll) {
+		return "Archive", importRankAllMail
 	}
-	return names, delim, nil
+	for _, special := range specialUseFolders {
+		if hasMailboxAttr(attrs, special.attr) {
+			return special.folder, importRankSpecial
+		}
+	}
+	destination := destinationFolderName(name, delim)
+	switch {
+	case destination == "INBOX":
+		return destination, importRankInbox
+	case slices.Contains(mailstore.SystemFolders, destination):
+		return destination, importRankSpecial
+	default:
+		return destination, importRankUser
+	}
 }
 
 func hasMailboxAttr(attrs []imap.MailboxAttr, expected imap.MailboxAttr) bool {
 	for _, attr := range attrs {
-		if attr == expected {
+		if strings.EqualFold(string(attr), string(expected)) {
 			return true
 		}
 	}

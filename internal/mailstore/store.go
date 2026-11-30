@@ -19,6 +19,8 @@ import (
 
 var ErrOverQuota = errors.New("mailbox over quota")
 
+var ErrAlreadyInMailbox = errors.New("message already in mailbox")
+
 var SystemFolders = []string{"INBOX", "Sent", "Drafts", "Trash", "Junk", "Archive"}
 
 type Store struct {
@@ -396,6 +398,107 @@ func (s *Store) SetFlags(ctx context.Context, item *ent.MailboxMessage, flags Fl
 	s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: FolderContainer(item.FolderID), Kind: ChangeFlags, UID: updated.UID, Flags: flags.List()})
 	s.publishLabelFlagChanges(ctx, updated, flags)
 	return updated, nil
+}
+
+func (s *Store) UpdateFlags(ctx context.Context, item *ent.MailboxMessage, change func(*Flags)) (*ent.MailboxMessage, error) {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := LockMailbox(ctx, tx, item.MailboxID); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	current, err := tx.Client().MailboxMessage.Get(ctx, item.ID)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	flags := FlagsOf(current)
+	change(&flags)
+	updated, err := applyFlags(tx.Client().MailboxMessage.UpdateOneID(item.ID), flags).Save(ctx)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.notifier.Publish(ctx, Change{MailboxID: updated.MailboxID, Container: FolderContainer(updated.FolderID), Kind: ChangeFlags, UID: updated.UID, Flags: flags.List()})
+	s.publishLabelFlagChanges(ctx, updated, flags)
+	return updated, nil
+}
+
+func (s *Store) CopyToFolder(ctx context.Context, item *ent.MailboxMessage, target *ent.Folder, removeSource bool) (*ent.MailboxMessage, error) {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	copied, err := copyToFolderInTx(ctx, tx.Client(), item, target, removeSource)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if removeSource && item.DeletedAt == nil {
+		s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: FolderContainer(item.FolderID), Kind: ChangeExpunge, UID: item.UID})
+	}
+	s.notifier.Publish(ctx, Change{MailboxID: copied.MailboxID, Container: FolderContainer(copied.FolderID), Kind: ChangeExists, UID: copied.UID})
+	return copied, nil
+}
+
+func copyToFolderInTx(ctx context.Context, client *ent.Client, item *ent.MailboxMessage, target *ent.Folder, removeSource bool) (*ent.MailboxMessage, error) {
+	size, err := messageSize(ctx, client, item.MessageID)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := client.MailboxMessage.Query().Where(mailboxmessage.MailboxIDEQ(target.MailboxID), mailboxmessage.MessageIDEQ(item.MessageID)).Only(ctx)
+	var copied *ent.MailboxMessage
+	switch {
+	case err == nil && existing.DeletedAt == nil:
+		return nil, ErrAlreadyInMailbox
+	case err == nil:
+		copied, err = reviveInTx(ctx, client, existing, target.ID, FlagsOf(item), size)
+	case ent.IsNotFound(err):
+		copied, err = attachInTx(ctx, client, Attach{
+			MailboxID:       target.MailboxID,
+			MessageID:       item.MessageID,
+			FolderID:        target.ID,
+			SizeBytes:       size,
+			OriginalRcpt:    item.OriginalRcpt,
+			BaseRcpt:        item.BaseRcpt,
+			PlusTag:         item.PlusTag,
+			ResolvedRouteID: item.ResolvedRouteID,
+			Flags:           FlagsOf(item),
+			EnforceQuota:    true,
+		})
+	}
+	if err != nil {
+		return nil, err
+	}
+	if removeSource {
+		if err := softDeleteInTx(ctx, client, item); err != nil {
+			return nil, err
+		}
+	}
+	return copied, nil
+}
+
+func reviveInTx(ctx context.Context, client *ent.Client, item *ent.MailboxMessage, folderID string, flags Flags, size int64) (*ent.MailboxMessage, error) {
+	uid, err := allocateFolderUID(ctx, client, folderID)
+	if err != nil {
+		return nil, err
+	}
+	revived, err := applyFlags(client.MailboxMessage.UpdateOneID(item.ID).SetFolderID(folderID).SetUID(uid).ClearDeletedAt(), flags).Save(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := addUsedBytes(ctx, client, item.MailboxID, size, true); err != nil {
+		return nil, err
+	}
+	return revived, nil
 }
 
 // SetFlagsMany applies the same flags to every item with a single UPDATE per batch.

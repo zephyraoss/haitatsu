@@ -26,7 +26,7 @@ type BlobStore interface {
 }
 
 type EventSink interface {
-	EmitMessageReceived(ctx context.Context, msg *ent.Message, recipients []routing.Result) error
+	EmitMessageReceived(ctx context.Context, msg *ent.Message, recipients []routing.Result, mailboxMessageIDs map[string]string) error
 }
 
 type Service struct {
@@ -127,7 +127,7 @@ func (s *Service) deliver(ctx context.Context, messageID string, traceID string,
 		}
 	}
 	if s.events != nil {
-		if err := s.events.EmitMessageReceived(ctx, message, recipients); err != nil {
+		if err := s.events.EmitMessageReceived(ctx, message, recipients, mailboxMessageIDsByMailbox(deliveries)); err != nil {
 			slog.Error("message received event failed", "message_id", message.ID, "error", err)
 		}
 	}
@@ -183,6 +183,14 @@ func (s *Service) attachInTx(ctx context.Context, tx *ent.Tx, pending []pendingD
 		deliveries = append(deliveries, rules.Delivery{Message: item, Route: p.route})
 	}
 	return deliveries, nil
+}
+
+func mailboxMessageIDsByMailbox(deliveries []rules.Delivery) map[string]string {
+	ids := make(map[string]string, len(deliveries))
+	for _, delivery := range deliveries {
+		ids[delivery.Message.MailboxID] = delivery.Message.ID
+	}
+	return ids
 }
 
 func messageObjectKey(t time.Time, messageID string) string {

@@ -193,6 +193,16 @@ For threshold calibration, `go run ./cmd/typesafe-eval -corpus labels.jsonl > pr
 
 Every list endpoint accepts `limit` (max 100) and `cursor`. The response includes `pagination.next`, which is an opaque cursor to pass back for the following page. An empty `next` means the listing is complete.
 
+## Message state from a backend
+
+`message.received` webhook events list each delivery under `deliveries` as `mailbox_id` and `mailbox_message_id` pairs. The `mailbox_message_id` is the ID that `GET`, `PATCH`, `/move`, `/copy`, and `DELETE` on `/api/v1/messages/{id}` take, so a backend can act on a message straight from the event.
+
+`PATCH /api/v1/messages/{id}` accepts `add_keywords` and `remove_keywords` alongside the existing `keywords`, which replaces the whole list and can't be combined with them. The update runs under the mailbox lock, so two concurrent PATCHes that each add a keyword both land. Keywords must be valid IMAP keyword atoms: no spaces, control characters, or `(){%*"\]`, at most 128 characters. IMAP clients see them as message keywords, which suits state such as `$Claimed` or `$Assignee_<id>` that webmail needs and mail clients can ignore.
+
+The message list takes `keyword` and `not_keyword` query parameters, and `q` accepts a `keyword:` operator. Matching is exact and case-sensitive.
+
+`POST /api/v1/messages/{id}/copy` with a `folder_id` in another mailbox attaches the message there with its flags and keywords, and `"remove_source": true` turns it into a move in the same transaction. A target that already holds the message returns 409, a target over quota returns 422, and a folder in the message's own mailbox returns 400 (use `/move`).
+
 ## Multi-node
 
 IMAP IDLE notifications and login throttling are shared between nodes. PostgreSQL uses `LISTEN/NOTIFY`; libSQL uses a short-lived database change log that is polled every 250 milliseconds. Local SQLite is intended for one Haitatsu process. PostgreSQL remains the better choice for sustained concurrent writes.

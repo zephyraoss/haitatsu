@@ -120,6 +120,7 @@ func Register(router fiber.Router, client *ent.Client, db *sql.DB, store Message
 	v1.Post("/domains/:domain/outbound", h.createDomainOutboundMessage)
 	v1.Patch("/messages/:id", h.updateMailboxMessage)
 	v1.Post("/messages/:id/move", h.moveMessage)
+	v1.Post("/messages/:id/copy", h.copyMessage)
 	v1.Delete("/messages/:id", h.deleteMessage)
 	v1.Post("/messages/:id/restore", h.restoreMessage)
 	v1.Post("/messages/:id/labels", h.addMessageLabel)

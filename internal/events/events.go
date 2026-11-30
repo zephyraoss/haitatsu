@@ -35,7 +35,7 @@ func (s *Service) notify() {
 	}
 }
 
-func (s *Service) EmitMessageReceived(ctx context.Context, msg *ent.Message, recipients []routing.Result) error {
+func (s *Service) EmitMessageReceived(ctx context.Context, msg *ent.Message, recipients []routing.Result, mailboxMessageIDs map[string]string) error {
 	for _, recipient := range recipients {
 		mailboxIDs := deliveredMailboxIDs(recipient.Mailboxes)
 		payload := map[string]any{
@@ -47,6 +47,7 @@ func (s *Service) EmitMessageReceived(ctx context.Context, msg *ent.Message, rec
 			"base_rcpt":            recipient.BaseRecipient,
 			"plus_tag":             recipient.PlusTag,
 			"default_destinations": mailboxIDs,
+			"deliveries":           recipientDeliveries(mailboxIDs, mailboxMessageIDs),
 		}
 		create := s.client.EventLog.Create().SetEventType(MessageReceived).SetTraceID(msg.TraceID).SetMessageID(msg.ID).SetPayload(payload)
 		if len(mailboxIDs) == 1 {
@@ -84,4 +85,14 @@ func deliveredMailboxIDs(mailboxes []*ent.Mailbox) []string {
 		ids = append(ids, mailbox.ID)
 	}
 	return ids
+}
+
+func recipientDeliveries(mailboxIDs []string, mailboxMessageIDs map[string]string) []map[string]string {
+	deliveries := make([]map[string]string, 0, len(mailboxIDs))
+	for _, mailboxID := range mailboxIDs {
+		if mailboxMessageID, ok := mailboxMessageIDs[mailboxID]; ok {
+			deliveries = append(deliveries, map[string]string{"mailbox_id": mailboxID, "mailbox_message_id": mailboxMessageID})
+		}
+	}
+	return deliveries
 }

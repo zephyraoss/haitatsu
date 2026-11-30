@@ -1,15 +1,18 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"mime"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqljson"
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/zephyraoss/haitatsu/internal/database/ent"
@@ -24,16 +27,25 @@ import (
 )
 
 type mailboxMessageUpdateRequest struct {
-	Read     *bool    `json:"read"`
-	Flagged  *bool    `json:"flagged"`
-	Answered *bool    `json:"answered"`
-	Draft    *bool    `json:"draft"`
-	Keywords []string `json:"keywords"`
+	Read           *bool    `json:"read"`
+	Flagged        *bool    `json:"flagged"`
+	Answered       *bool    `json:"answered"`
+	Draft          *bool    `json:"draft"`
+	Keywords       []string `json:"keywords"`
+	AddKeywords    []string `json:"add_keywords"`
+	RemoveKeywords []string `json:"remove_keywords"`
 }
 
 type moveMessageRequest struct {
 	FolderID string `json:"folder_id"`
 }
+
+type copyMessageRequest struct {
+	FolderID     string `json:"folder_id"`
+	RemoveSource bool   `json:"remove_source"`
+}
+
+const maxKeywordLength = 128
 
 type messageLabelRequest struct {
 	LabelID string `json:"label_id"`
@@ -61,6 +73,7 @@ type messageSearch struct {
 	Read          *bool
 	Flagged       *bool
 	Tag           string
+	Keyword       string
 	After         *time.Time
 	Before        *time.Time
 }
@@ -87,6 +100,12 @@ func (h *Handler) listMessages(c fiber.Ctx) error {
 	}
 	if flagged := c.Query("flagged"); flagged != "" {
 		query.Where(mailboxmessage.FlaggedEQ(flagged == "true"))
+	}
+	if keyword := c.Query("keyword"); keyword != "" {
+		query.Where(hasKeyword(keyword))
+	}
+	if keyword := c.Query("not_keyword"); keyword != "" {
+		query.Where(mailboxmessage.Or(mailboxmessage.KeywordsIsNil(), mailboxmessage.Not(hasKeyword(keyword))))
 	}
 	if labelID := c.Query("label_id"); labelID != "" {
 		ids, err := h.mailboxMessageIDsForLabel(c, labelID)
@@ -174,11 +193,28 @@ func (h *Handler) updateMailboxMessage(c fiber.Ctx) error {
 	if err := c.Bind().JSON(&req); err != nil {
 		return problem(c, fiber.StatusBadRequest, "invalid_request", "Invalid JSON body")
 	}
+	if req.Keywords != nil && (req.AddKeywords != nil || req.RemoveKeywords != nil) {
+		return problem(c, fiber.StatusBadRequest, "invalid_keywords", "Use keywords or add_keywords and remove_keywords, not both")
+	}
+	for _, keywords := range [][]string{req.Keywords, req.AddKeywords, req.RemoveKeywords} {
+		if keyword, found := firstInvalidKeyword(keywords); found {
+			return problem(c, fiber.StatusBadRequest, "invalid_keyword", fmt.Sprintf("Keyword %q is not a valid IMAP keyword", keyword))
+		}
+	}
 	item, err := h.client.MailboxMessage.Get(c.Context(), c.Params("id"))
 	if err != nil {
 		return entProblem(c, err, "message_not_found", "Message not found")
 	}
-	flags := mailstore.FlagsOf(item)
+	updated, err := h.mail.UpdateFlags(c.Context(), item, func(flags *mailstore.Flags) {
+		applyMessageUpdate(flags, req)
+	})
+	if err != nil {
+		return entProblem(c, err, "message_update_failed", "Failed to update message")
+	}
+	return data(c, updated)
+}
+
+func applyMessageUpdate(flags *mailstore.Flags, req mailboxMessageUpdateRequest) {
 	if req.Read != nil {
 		flags.Seen = *req.Read
 	}
@@ -192,13 +228,82 @@ func (h *Handler) updateMailboxMessage(c fiber.Ctx) error {
 		flags.Draft = *req.Draft
 	}
 	if req.Keywords != nil {
-		flags.Keywords = req.Keywords
+		flags.Keywords = slices.Clone(req.Keywords)
 	}
-	updated, err := h.mail.SetFlags(c.Context(), item, flags)
+	for _, keyword := range req.RemoveKeywords {
+		flags.Set(keyword, false)
+	}
+	for _, keyword := range req.AddKeywords {
+		flags.Set(keyword, true)
+	}
+}
+
+func firstInvalidKeyword(keywords []string) (string, bool) {
+	for _, keyword := range keywords {
+		if !validKeyword(keyword) {
+			return keyword, true
+		}
+	}
+	return "", false
+}
+
+func validKeyword(keyword string) bool {
+	if keyword == "" || len(keyword) > maxKeywordLength {
+		return false
+	}
+	for _, char := range keyword {
+		if char <= ' ' || char >= 0x7f || strings.ContainsRune(`(){%*"\]`, char) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasKeyword(keyword string) predicate.MailboxMessage {
+	return func(s *entsql.Selector) {
+		s.Where(sqljson.ValueContains(s.C(mailboxmessage.FieldKeywords), keyword))
+	}
+}
+
+func (h *Handler) copyMessage(c fiber.Ctx) error {
+	var req copyMessageRequest
+	if err := c.Bind().JSON(&req); err != nil {
+		return problem(c, fiber.StatusBadRequest, "invalid_request", "Invalid JSON body")
+	}
+	if req.FolderID == "" {
+		return problem(c, fiber.StatusBadRequest, "folder_id_required", "Folder ID is required")
+	}
+	item, err := h.client.MailboxMessage.Get(c.Context(), c.Params("id"))
 	if err != nil {
-		return entProblem(c, err, "message_update_failed", "Failed to update message")
+		return entProblem(c, err, "message_not_found", "Message not found")
 	}
-	return data(c, updated)
+	if item.DeletedAt != nil {
+		return problem(c, fiber.StatusNotFound, "message_not_found", "Message not found")
+	}
+	target, err := h.client.Folder.Get(c.Context(), req.FolderID)
+	if err != nil {
+		return entProblem(c, err, "folder_not_found", "Folder not found")
+	}
+	if target.MailboxID == item.MailboxID {
+		return problem(c, fiber.StatusBadRequest, "same_mailbox", "Folder belongs to the message's own mailbox; use move instead")
+	}
+	targetMailbox, err := h.client.Mailbox.Get(c.Context(), target.MailboxID)
+	if err != nil {
+		return entProblem(c, err, "mailbox_not_found", "Mailbox not found")
+	}
+	if targetMailbox.DeletedAt != nil || targetMailbox.Status != "active" {
+		return problem(c, fiber.StatusConflict, "mailbox_inactive", "Target mailbox is not active")
+	}
+	copied, err := h.mail.CopyToFolder(c.Context(), item, target, req.RemoveSource)
+	switch {
+	case errors.Is(err, mailstore.ErrAlreadyInMailbox):
+		return problem(c, fiber.StatusConflict, "message_exists", "Message is already in the target mailbox")
+	case errors.Is(err, mailstore.ErrOverQuota):
+		return problem(c, fiber.StatusUnprocessableEntity, "target_over_quota", "Target mailbox is over quota")
+	case err != nil:
+		return entProblem(c, err, "message_copy_failed", "Failed to copy message")
+	}
+	return created(c, copied)
 }
 
 func (h *Handler) messageForMailboxMessage(c fiber.Ctx) (*ent.Message, error) {
@@ -446,6 +551,8 @@ func parseMessageSearch(value string) messageSearch {
 			}
 		case "tag":
 			search.Tag = raw
+		case "keyword":
+			search.Keyword = raw
 		case "after":
 			search.After = parseSearchDate(raw)
 		case "before":
@@ -466,6 +573,9 @@ func (h *Handler) applyMailboxSearch(c fiber.Ctx, query *ent.MailboxMessageQuery
 	}
 	if search.Tag != "" {
 		query.Where(mailboxmessage.PlusTagEQ(search.Tag))
+	}
+	if search.Keyword != "" {
+		query.Where(hasKeyword(search.Keyword))
 	}
 	if search.Folder != "" {
 		folder, err := h.client.Folder.Query().Where(folder.MailboxIDEQ(c.Params("mailbox_id")), folder.NameEQ(search.Folder)).Only(c.Context())
