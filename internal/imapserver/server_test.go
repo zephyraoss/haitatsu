@@ -102,6 +102,39 @@ func TestLoginRejectsBadPassword(t *testing.T) {
 	}
 }
 
+func TestLockoutIsScopedToUsername(t *testing.T) {
+	h := newHarness(t)
+	bob := testutil.SeedMailbox(t, h.store, "bob@example.test")
+	hash, err := passwordauth.HashPassword(testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.client.AppPassword.Create().SetMailboxID(bob.ID).SetName("test").SetHash(hash).SetScopes([]string{"imap"}).Save(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for range 10 {
+		if err := h.login("alice@example.test", "wrong"); err == nil {
+			t.Fatal("bad password should fail")
+		}
+	}
+	if err := h.login("ALICE@example.test", testPassword); err == nil {
+		t.Fatal("locked account should stay locked under a different spelling")
+	}
+	if err := h.login("bob@example.test", testPassword); err != nil {
+		t.Fatalf("other account on the same address should not be locked: %v", err)
+	}
+}
+
+func (h *harness) login(username, password string) error {
+	h.t.Helper()
+	client, err := imapclient.DialInsecure(h.addr, nil)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer client.Close()
+	return client.Login(username, password).Wait()
+}
+
 func TestUIDsAreStableAcrossExpunge(t *testing.T) {
 	h := newHarness(t)
 	h.deliver("INBOX", "one", mailstore.Flags{})

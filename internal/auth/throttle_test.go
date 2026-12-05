@@ -103,3 +103,15 @@ func TestFailureThrottleBlockedFailsClosedOnStoreError(t *testing.T) {
 		t.Fatal("store error should fail closed")
 	}
 }
+
+func TestLoginKeyIgnoresCaseAndSurroundingSpace(t *testing.T) {
+	if LoginKey(" Alice@Example.TEST ", "1.2.3.4") != LoginKey("alice@example.test", "1.2.3.4") {
+		t.Fatal("username variants should share a key")
+	}
+	if LoginKey("alice@example.test", "1.2.3.4") == LoginKey("bob@example.test", "1.2.3.4") {
+		t.Fatal("different users on one address should not share a key")
+	}
+	if LoginKey("alice@example.test", "1.2.3.4") == LoginKey("alice@example.test", "5.6.7.8") {
+		t.Fatal("one user on different addresses should not share a key")
+	}
+}

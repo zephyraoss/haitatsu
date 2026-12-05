@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -34,6 +35,10 @@ func NewFailureThrottle(maxFailures int, window time.Duration, lockout time.Dura
 		window:      window,
 		lockout:     lockout,
 	}
+}
+
+func LoginKey(username, remoteIP string) string {
+	return strings.ToLower(strings.TrimSpace(username)) + "|" + remoteIP
 }
 
 func (t *FailureThrottle) WithStore(client *ent.Client) *FailureThrottle {

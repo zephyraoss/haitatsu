@@ -51,14 +51,15 @@ func (s *session) Close() error {
 }
 
 func (s *session) Login(username, password string) error {
-	if s.throttle.Blocked(s.remoteIP) {
+	key := passwordauth.LoginKey(username, s.remoteIP)
+	if s.throttle.Blocked(key) {
 		return goimapserver.ErrAuthFailed
 	}
 	if err := s.login(username, password); err != nil {
-		s.throttle.RecordFailure(s.remoteIP)
+		s.throttle.RecordFailure(key)
 		return err
 	}
-	s.throttle.RecordSuccess(s.remoteIP)
+	s.throttle.RecordSuccess(key)
 	return nil
 }
 

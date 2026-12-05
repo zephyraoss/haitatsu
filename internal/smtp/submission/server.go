@@ -148,14 +148,15 @@ func (s *session) Auth(mech string) (sasl.Server, error) {
 }
 
 func (s *session) authenticate(identity, username, password string) error {
-	if s.backend.throttle.Blocked(s.remoteIP) {
+	key := passwordauth.LoginKey(username, s.remoteIP)
+	if s.backend.throttle.Blocked(key) {
 		return smtp.ErrAuthFailed
 	}
 	if err := s.verifyCredentials(identity, username, password); err != nil {
-		s.backend.throttle.RecordFailure(s.remoteIP)
+		s.backend.throttle.RecordFailure(key)
 		return err
 	}
-	s.backend.throttle.RecordSuccess(s.remoteIP)
+	s.backend.throttle.RecordSuccess(key)
 	return nil
 }
 
