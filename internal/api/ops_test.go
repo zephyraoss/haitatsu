@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -56,5 +58,35 @@ func TestMXTargetsInboundHost(t *testing.T) {
 		if got := mxTargetsInboundHost(target, inbound); got != want {
 			t.Errorf("mxTargetsInboundHost(%q) = %v, want %v", target, got, want)
 		}
+	}
+}
+
+func TestNewestDKIMKeyMatchesSigningKey(t *testing.T) {
+	client, _ := testutil.NewClient(t)
+	ctx := context.Background()
+	h := &Handler{client: client}
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	keys := []struct {
+		selector string
+		created  time.Time
+	}{
+		{"older", base.Add(time.Hour)},
+		{"newest", base.Add(2 * time.Hour)},
+		{"oldest", base},
+	}
+	for _, key := range keys {
+		if _, err := client.DKIMKey.Create().SetDomain("example.test").SetSelector(key.selector).SetPrivateKeyPem("private").SetPublicKeyPem("public").SetCreatedAt(key.created).Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := client.DKIMKey.Create().SetDomain("other.test").SetSelector("unrelated").SetPrivateKeyPem("private").SetPublicKeyPem("public").SetCreatedAt(base.Add(48 * time.Hour)).Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	key, err := h.newestDKIMKey(ctx, "example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key.Selector != "newest" {
+		t.Fatalf("selector = %q, want newest", key.Selector)
 	}
 }

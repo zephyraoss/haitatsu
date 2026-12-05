@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/zephyraoss/haitatsu/internal/database/ent"
 	"github.com/zephyraoss/haitatsu/internal/mailparse"
@@ -138,6 +139,81 @@ func TestSenderAllowedViaRoute(t *testing.T) {
 	if !errors.Is(err, mailstore.ErrOverQuota) {
 		t.Fatalf("expected over quota, got %v", err)
 	}
+}
+
+func seedRoute(t *testing.T, client *ent.Client, source string, kind string, destination string) *ent.Route {
+	t.Helper()
+	item, err := client.Route.Create().SetSourceAddress(source).SetType(kind).SetDestinations([]string{destination}).Save(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return item
+}
+
+func assertSenderAllowed(t *testing.T, submission *Submission, mbox *ent.Mailbox, address string, want bool) {
+	t.Helper()
+	allowed, err := submission.SenderAllowed(context.Background(), mbox, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if allowed != want {
+		t.Fatalf("SenderAllowed(%s, %q) = %v, want %v", mbox.PrimaryAddress, address, allowed, want)
+	}
+}
+
+func TestSenderAllowedViaPatternRoute(t *testing.T) {
+	submission, alice, _ := newSubmission(t, Limits{})
+	bob := testutil.SeedMailbox(t, submission.store, "bob@example.test")
+	seedRoute(t, submission.client, "jo-*@example.test", "pattern", alice.ID)
+
+	assertSenderAllowed(t, submission, alice, "jo-shop@example.test", true)
+	assertSenderAllowed(t, submission, alice, "JO-Shop@Example.test", true)
+	assertSenderAllowed(t, submission, bob, "jo-shop@example.test", false)
+	assertSenderAllowed(t, submission, alice, "bob@example.test", false)
+	assertSenderAllowed(t, submission, alice, "other@example.test", false)
+}
+
+func TestSenderAllowedViaCatchAll(t *testing.T) {
+	submission, alice, _ := newSubmission(t, Limits{})
+	seedRoute(t, submission.client, "*@example.test", "catch_all", alice.ID)
+
+	assertSenderAllowed(t, submission, alice, "anything@example.test", true)
+	assertSenderAllowed(t, submission, alice, "anything@other.test", false)
+}
+
+func TestSenderAllowedCatchAllYieldsToOtherMailbox(t *testing.T) {
+	submission, alice, _ := newSubmission(t, Limits{})
+	bob := testutil.SeedMailbox(t, submission.store, "bob@example.test")
+	seedRoute(t, submission.client, "*@example.test", "catch_all", alice.ID)
+
+	assertSenderAllowed(t, submission, alice, "bob@example.test", false)
+	assertSenderAllowed(t, submission, bob, "bob@example.test", true)
+}
+
+func TestSenderAllowedCatchAllYieldsToOtherExactRoute(t *testing.T) {
+	submission, alice, _ := newSubmission(t, Limits{})
+	bob := testutil.SeedMailbox(t, submission.store, "bob@example.test")
+	seedRoute(t, submission.client, "*@example.test", "catch_all", alice.ID)
+	seedRoute(t, submission.client, "sales@example.test", "alias", bob.ID)
+
+	assertSenderAllowed(t, submission, alice, "sales@example.test", false)
+	assertSenderAllowed(t, submission, bob, "sales@example.test", true)
+}
+
+func TestSenderAllowedIgnoresInactivePatternRoutes(t *testing.T) {
+	submission, alice, _ := newSubmission(t, Limits{})
+	ctx := context.Background()
+	disabled := seedRoute(t, submission.client, "jo-*@example.test", "pattern", alice.ID)
+	if _, err := submission.client.Route.UpdateOne(disabled).SetStatus("disabled").Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deleted := seedRoute(t, submission.client, "ann-*@example.test", "pattern", alice.ID)
+	if _, err := submission.client.Route.UpdateOne(deleted).SetDeletedAt(time.Now()).Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	assertSenderAllowed(t, submission, alice, "jo-shop@example.test", false)
+	assertSenderAllowed(t, submission, alice, "ann-shop@example.test", false)
 }
 
 func TestSubmitConcurrentRespectsHourlyLimit(t *testing.T) {

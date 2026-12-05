@@ -9,6 +9,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/zephyraoss/haitatsu/internal/database/ent"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/dkimkey"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/mailbox"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/route"
@@ -91,7 +92,7 @@ func mxTargetsInboundHost(target string, inbound []string) bool {
 }
 
 func (h *Handler) checkDKIM(c fiber.Ctx, domain string) dnsCheck {
-	key, err := h.client.DKIMKey.Query().Where(dkimkey.DomainEQ(domain)).First(c.Context())
+	key, err := h.newestDKIMKey(c.Context(), domain)
 	if err != nil {
 		return dnsCheck{Name: "dkim", Status: "missing", Message: "No DKIM key generated for domain"}
 	}
@@ -106,6 +107,10 @@ func (h *Handler) checkDKIM(c fiber.Ctx, domain string) dnsCheck {
 		}
 	}
 	return dnsCheck{Name: "dkim", Status: "warning", Message: "DKIM TXT record does not look valid"}
+}
+
+func (h *Handler) newestDKIMKey(ctx context.Context, domain string) (*ent.DKIMKey, error) {
+	return h.client.DKIMKey.Query().Where(dkimkey.DomainEQ(domain)).Order(dkimkey.ByCreatedAt(sql.OrderDesc()), dkimkey.ByID(sql.OrderDesc())).First(ctx)
 }
 
 func checkTXT(name string, domain string, prefix string) dnsCheck {

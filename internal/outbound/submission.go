@@ -25,7 +25,6 @@ import (
 	"github.com/zephyraoss/haitatsu/internal/database/ent/mailbox"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/outboundjob"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/predicate"
-	"github.com/zephyraoss/haitatsu/internal/database/ent/route"
 	"github.com/zephyraoss/haitatsu/internal/ids"
 	"github.com/zephyraoss/haitatsu/internal/mailparse"
 	"github.com/zephyraoss/haitatsu/internal/mailstore"
@@ -90,22 +89,14 @@ func (s *Submission) WithLocalDelivery(router LocalRouter, deliverer LocalDelive
 }
 
 func (s *Submission) SenderAllowed(ctx context.Context, mbox *ent.Mailbox, address string) (bool, error) {
-	address = strings.ToLower(strings.TrimSpace(address))
-	if strings.EqualFold(address, mbox.PrimaryAddress) {
+	if strings.EqualFold(strings.TrimSpace(address), mbox.PrimaryAddress) {
 		return true, nil
 	}
-	routes, err := s.client.Route.Query().Where(route.SourceAddressEqualFold(address), route.StatusEQ("active"), route.DeletedAtIsNil()).All(ctx)
-	if err != nil {
+	result, ok, err := routing.NewResolver(s.client).Resolve(ctx, address)
+	if err != nil || !ok {
 		return false, err
 	}
-	for _, item := range routes {
-		for _, destination := range item.Destinations {
-			if destination == mbox.ID {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
+	return slices.ContainsFunc(result.Mailboxes, func(recipient *ent.Mailbox) bool { return recipient.ID == mbox.ID }), nil
 }
 
 func (s *Submission) Submit(ctx context.Context, mailboxID string, from string, raw []byte, recipients []string) (*ent.Message, error) {
