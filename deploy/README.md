@@ -44,7 +44,7 @@ the container environment through `read("env:...")`, so the stack's
 `server.instance_name` reads `HOSTNAME`, which Docker sets to the container
 ID, so every replica names itself without per-replica config.
 
-The service needs `x-ports` for 25, 143, 465 and 587 in host mode, since
+The service needs `x-ports` for 25, 143, 465, 587 and 993 in host mode, since
 Uncloud's Caddy owns 80 and 443 on every machine. That is also why the
 example config uses `tls.mode = "storage"` rather than `acme`: Caddy already
 issues and renews certificates for every name in its site blocks and keeps

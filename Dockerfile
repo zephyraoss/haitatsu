@@ -36,7 +36,7 @@ USER haitatsu
 WORKDIR /var/lib/haitatsu
 ENV TMPDIR=/var/lib/haitatsu/tmp
 VOLUME /var/lib/haitatsu
-EXPOSE 8080 25 143 465 587
+EXPOSE 8080 25 143 465 587 993
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/ready >/dev/null || exit 1
