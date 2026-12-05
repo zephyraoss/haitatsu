@@ -19,6 +19,8 @@ func (Message) Fields() []ent.Field {
 		field.String("sha256"),
 		field.Int64("size_bytes"),
 		field.JSON("headers", map[string][]string{}).Optional(),
+		field.Bytes("header_block").Optional().StructTag(`json:"-"`),
+		field.JSON("reference_ids", []string{}).Optional(),
 		field.JSON("from_addresses", []string{}).Optional(),
 		field.JSON("to_addresses", []string{}).Optional(),
 		field.JSON("cc_addresses", []string{}).Optional(),

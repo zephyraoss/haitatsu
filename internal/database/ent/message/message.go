@@ -25,6 +25,10 @@ const (
 	FieldSizeBytes = "size_bytes"
 	// FieldHeaders holds the string denoting the headers field in the database.
 	FieldHeaders = "headers"
+	// FieldHeaderBlock holds the string denoting the header_block field in the database.
+	FieldHeaderBlock = "header_block"
+	// FieldReferenceIds holds the string denoting the reference_ids field in the database.
+	FieldReferenceIds = "reference_ids"
 	// FieldFromAddresses holds the string denoting the from_addresses field in the database.
 	FieldFromAddresses = "from_addresses"
 	// FieldToAddresses holds the string denoting the to_addresses field in the database.
@@ -66,6 +70,8 @@ var Columns = []string{
 	FieldSha256,
 	FieldSizeBytes,
 	FieldHeaders,
+	FieldHeaderBlock,
+	FieldReferenceIds,
 	FieldFromAddresses,
 	FieldToAddresses,
 	FieldCcAddresses,

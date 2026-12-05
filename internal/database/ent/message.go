@@ -30,6 +30,10 @@ type Message struct {
 	SizeBytes int64 `json:"size_bytes,omitempty"`
 	// Headers holds the value of the "headers" field.
 	Headers map[string][]string `json:"headers,omitempty"`
+	// HeaderBlock holds the value of the "header_block" field.
+	HeaderBlock []byte `json:"-"`
+	// ReferenceIds holds the value of the "reference_ids" field.
+	ReferenceIds []string `json:"reference_ids,omitempty"`
 	// FromAddresses holds the value of the "from_addresses" field.
 	FromAddresses []string `json:"from_addresses,omitempty"`
 	// ToAddresses holds the value of the "to_addresses" field.
@@ -66,7 +70,7 @@ func (*Message) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case message.FieldHeaders, message.FieldFromAddresses, message.FieldToAddresses, message.FieldCcAddresses, message.FieldBccAddresses, message.FieldAttachments, message.FieldAuthResults:
+		case message.FieldHeaders, message.FieldHeaderBlock, message.FieldReferenceIds, message.FieldFromAddresses, message.FieldToAddresses, message.FieldCcAddresses, message.FieldBccAddresses, message.FieldAttachments, message.FieldAuthResults:
 			values[i] = new([]byte)
 		case message.FieldSpamScore:
 			values[i] = new(sql.NullFloat64)
@@ -133,6 +137,20 @@ func (_m *Message) assignValues(columns []string, values []any) error {
 			} else if value != nil && len(*value) > 0 {
 				if err := json.Unmarshal(*value, &_m.Headers); err != nil {
 					return fmt.Errorf("unmarshal field headers: %w", err)
+				}
+			}
+		case message.FieldHeaderBlock:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field header_block", values[i])
+			} else if value != nil {
+				_m.HeaderBlock = *value
+			}
+		case message.FieldReferenceIds:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field reference_ids", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.ReferenceIds); err != nil {
+					return fmt.Errorf("unmarshal field reference_ids: %w", err)
 				}
 			}
 		case message.FieldFromAddresses:
@@ -286,6 +304,12 @@ func (_m *Message) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("headers=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Headers))
+	builder.WriteString(", ")
+	builder.WriteString("header_block=")
+	builder.WriteString(fmt.Sprintf("%v", _m.HeaderBlock))
+	builder.WriteString(", ")
+	builder.WriteString("reference_ids=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ReferenceIds))
 	builder.WriteString(", ")
 	builder.WriteString("from_addresses=")
 	builder.WriteString(fmt.Sprintf("%v", _m.FromAddresses))

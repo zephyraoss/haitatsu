@@ -459,6 +459,8 @@ func createMessage(ctx context.Context, client *ent.Client, id string, traceID s
 		SetSha256(sha256Hex(raw)).
 		SetSizeBytes(int64(len(raw))).
 		SetHeaders(metadata.Headers).
+		SetHeaderBlock(metadata.HeaderBlock).
+		SetReferenceIds(metadata.ReferenceIDs).
 		SetFromAddresses(metadata.From).
 		SetToAddresses(metadata.To).
 		SetCcAddresses(metadata.CC).

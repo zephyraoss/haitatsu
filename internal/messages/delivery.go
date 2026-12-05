@@ -58,6 +58,7 @@ func (s *Service) DeliverParsed(ctx context.Context, normalized []byte, metadata
 	traceID := ids.New().String()
 	stored := s.withTraceHeaders(normalized, traceID, assessment.Header)
 	metadata.Headers = mailparse.ParseHeaders(stored)
+	metadata.HeaderBlock = mailparse.HeaderBlock(stored)
 	return s.deliver(ctx, messageID, traceID, stored, metadata, recipients, assessment)
 }
 
@@ -83,6 +84,8 @@ func (s *Service) deliver(ctx context.Context, messageID string, traceID string,
 		SetSha256(sha256Hex(stored)).
 		SetSizeBytes(int64(len(stored))).
 		SetHeaders(metadata.Headers).
+		SetHeaderBlock(metadata.HeaderBlock).
+		SetReferenceIds(metadata.ReferenceIDs).
 		SetFromAddresses(metadata.From).
 		SetToAddresses(metadata.To).
 		SetCcAddresses(metadata.CC).

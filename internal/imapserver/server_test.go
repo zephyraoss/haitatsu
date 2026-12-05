@@ -57,8 +57,17 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) deliver(folderName string, subject string, flags mailstore.Flags) *ent.MailboxMessage {
 	h.t.Helper()
+	return h.deliverWithFlags(folderName, testutil.RawMessage(subject), flags)
+}
+
+func (h *harness) deliverRaw(folderName string, raw []byte) *ent.MailboxMessage {
+	h.t.Helper()
+	return h.deliverWithFlags(folderName, raw, mailstore.Flags{})
+}
+
+func (h *harness) deliverWithFlags(folderName string, raw []byte, flags mailstore.Flags) *ent.MailboxMessage {
+	h.t.Helper()
 	ctx := context.Background()
-	raw := testutil.RawMessage(subject)
 	metadata := mailparse.Parse(raw)
 	key := "blob-" + ids.New().String()
 	_ = h.blobs.PutMessage(ctx, key, raw)

@@ -479,6 +479,8 @@ var (
 		{Name: "sha256", Type: field.TypeString},
 		{Name: "size_bytes", Type: field.TypeInt64},
 		{Name: "headers", Type: field.TypeJSON, Nullable: true},
+		{Name: "header_block", Type: field.TypeBytes, Nullable: true},
+		{Name: "reference_ids", Type: field.TypeJSON, Nullable: true},
 		{Name: "from_addresses", Type: field.TypeJSON, Nullable: true},
 		{Name: "to_addresses", Type: field.TypeJSON, Nullable: true},
 		{Name: "cc_addresses", Type: field.TypeJSON, Nullable: true},
@@ -518,12 +520,12 @@ var (
 			{
 				Name:    "message_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{MessagesColumns[18]},
+				Columns: []*schema.Column{MessagesColumns[20]},
 			},
 			{
 				Name:    "message_deleted_at",
 				Unique:  false,
-				Columns: []*schema.Column{MessagesColumns[20]},
+				Columns: []*schema.Column{MessagesColumns[22]},
 			},
 		},
 	}

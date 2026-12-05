@@ -67,6 +67,18 @@ func (_c *MessageCreate) SetHeaders(v map[string][]string) *MessageCreate {
 	return _c
 }
 
+// SetHeaderBlock sets the "header_block" field.
+func (_c *MessageCreate) SetHeaderBlock(v []byte) *MessageCreate {
+	_c.mutation.SetHeaderBlock(v)
+	return _c
+}
+
+// SetReferenceIds sets the "reference_ids" field.
+func (_c *MessageCreate) SetReferenceIds(v []string) *MessageCreate {
+	_c.mutation.SetReferenceIds(v)
+	return _c
+}
+
 // SetFromAddresses sets the "from_addresses" field.
 func (_c *MessageCreate) SetFromAddresses(v []string) *MessageCreate {
 	_c.mutation.SetFromAddresses(v)
@@ -365,6 +377,14 @@ func (_c *MessageCreate) createSpec() (*Message, *sqlgraph.CreateSpec) {
 		_spec.SetField(message.FieldHeaders, field.TypeJSON, value)
 		_node.Headers = value
 	}
+	if value, ok := _c.mutation.HeaderBlock(); ok {
+		_spec.SetField(message.FieldHeaderBlock, field.TypeBytes, value)
+		_node.HeaderBlock = value
+	}
+	if value, ok := _c.mutation.ReferenceIds(); ok {
+		_spec.SetField(message.FieldReferenceIds, field.TypeJSON, value)
+		_node.ReferenceIds = value
+	}
 	if value, ok := _c.mutation.FromAddresses(); ok {
 		_spec.SetField(message.FieldFromAddresses, field.TypeJSON, value)
 		_node.FromAddresses = value
@@ -560,6 +580,42 @@ func (u *MessageUpsert) UpdateHeaders() *MessageUpsert {
 // ClearHeaders clears the value of the "headers" field.
 func (u *MessageUpsert) ClearHeaders() *MessageUpsert {
 	u.SetNull(message.FieldHeaders)
+	return u
+}
+
+// SetHeaderBlock sets the "header_block" field.
+func (u *MessageUpsert) SetHeaderBlock(v []byte) *MessageUpsert {
+	u.Set(message.FieldHeaderBlock, v)
+	return u
+}
+
+// UpdateHeaderBlock sets the "header_block" field to the value that was provided on create.
+func (u *MessageUpsert) UpdateHeaderBlock() *MessageUpsert {
+	u.SetExcluded(message.FieldHeaderBlock)
+	return u
+}
+
+// ClearHeaderBlock clears the value of the "header_block" field.
+func (u *MessageUpsert) ClearHeaderBlock() *MessageUpsert {
+	u.SetNull(message.FieldHeaderBlock)
+	return u
+}
+
+// SetReferenceIds sets the "reference_ids" field.
+func (u *MessageUpsert) SetReferenceIds(v []string) *MessageUpsert {
+	u.Set(message.FieldReferenceIds, v)
+	return u
+}
+
+// UpdateReferenceIds sets the "reference_ids" field to the value that was provided on create.
+func (u *MessageUpsert) UpdateReferenceIds() *MessageUpsert {
+	u.SetExcluded(message.FieldReferenceIds)
+	return u
+}
+
+// ClearReferenceIds clears the value of the "reference_ids" field.
+func (u *MessageUpsert) ClearReferenceIds() *MessageUpsert {
+	u.SetNull(message.FieldReferenceIds)
 	return u
 }
 
@@ -944,6 +1000,48 @@ func (u *MessageUpsertOne) UpdateHeaders() *MessageUpsertOne {
 func (u *MessageUpsertOne) ClearHeaders() *MessageUpsertOne {
 	return u.Update(func(s *MessageUpsert) {
 		s.ClearHeaders()
+	})
+}
+
+// SetHeaderBlock sets the "header_block" field.
+func (u *MessageUpsertOne) SetHeaderBlock(v []byte) *MessageUpsertOne {
+	return u.Update(func(s *MessageUpsert) {
+		s.SetHeaderBlock(v)
+	})
+}
+
+// UpdateHeaderBlock sets the "header_block" field to the value that was provided on create.
+func (u *MessageUpsertOne) UpdateHeaderBlock() *MessageUpsertOne {
+	return u.Update(func(s *MessageUpsert) {
+		s.UpdateHeaderBlock()
+	})
+}
+
+// ClearHeaderBlock clears the value of the "header_block" field.
+func (u *MessageUpsertOne) ClearHeaderBlock() *MessageUpsertOne {
+	return u.Update(func(s *MessageUpsert) {
+		s.ClearHeaderBlock()
+	})
+}
+
+// SetReferenceIds sets the "reference_ids" field.
+func (u *MessageUpsertOne) SetReferenceIds(v []string) *MessageUpsertOne {
+	return u.Update(func(s *MessageUpsert) {
+		s.SetReferenceIds(v)
+	})
+}
+
+// UpdateReferenceIds sets the "reference_ids" field to the value that was provided on create.
+func (u *MessageUpsertOne) UpdateReferenceIds() *MessageUpsertOne {
+	return u.Update(func(s *MessageUpsert) {
+		s.UpdateReferenceIds()
+	})
+}
+
+// ClearReferenceIds clears the value of the "reference_ids" field.
+func (u *MessageUpsertOne) ClearReferenceIds() *MessageUpsertOne {
+	return u.Update(func(s *MessageUpsert) {
+		s.ClearReferenceIds()
 	})
 }
 
@@ -1533,6 +1631,48 @@ func (u *MessageUpsertBulk) UpdateHeaders() *MessageUpsertBulk {
 func (u *MessageUpsertBulk) ClearHeaders() *MessageUpsertBulk {
 	return u.Update(func(s *MessageUpsert) {
 		s.ClearHeaders()
+	})
+}
+
+// SetHeaderBlock sets the "header_block" field.
+func (u *MessageUpsertBulk) SetHeaderBlock(v []byte) *MessageUpsertBulk {
+	return u.Update(func(s *MessageUpsert) {
+		s.SetHeaderBlock(v)
+	})
+}
+
+// UpdateHeaderBlock sets the "header_block" field to the value that was provided on create.
+func (u *MessageUpsertBulk) UpdateHeaderBlock() *MessageUpsertBulk {
+	return u.Update(func(s *MessageUpsert) {
+		s.UpdateHeaderBlock()
+	})
+}
+
+// ClearHeaderBlock clears the value of the "header_block" field.
+func (u *MessageUpsertBulk) ClearHeaderBlock() *MessageUpsertBulk {
+	return u.Update(func(s *MessageUpsert) {
+		s.ClearHeaderBlock()
+	})
+}
+
+// SetReferenceIds sets the "reference_ids" field.
+func (u *MessageUpsertBulk) SetReferenceIds(v []string) *MessageUpsertBulk {
+	return u.Update(func(s *MessageUpsert) {
+		s.SetReferenceIds(v)
+	})
+}
+
+// UpdateReferenceIds sets the "reference_ids" field to the value that was provided on create.
+func (u *MessageUpsertBulk) UpdateReferenceIds() *MessageUpsertBulk {
+	return u.Update(func(s *MessageUpsert) {
+		s.UpdateReferenceIds()
+	})
+}
+
+// ClearReferenceIds clears the value of the "reference_ids" field.
+func (u *MessageUpsertBulk) ClearReferenceIds() *MessageUpsertBulk {
+	return u.Update(func(s *MessageUpsert) {
+		s.ClearReferenceIds()
 	})
 }
 

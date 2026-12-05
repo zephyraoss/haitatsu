@@ -153,6 +153,8 @@ func (s *session) storeMessage(ctx context.Context, raw []byte, metadata mailpar
 		SetSha256(sha256Hex(raw)).
 		SetSizeBytes(int64(len(raw))).
 		SetHeaders(metadata.Headers).
+		SetHeaderBlock(metadata.HeaderBlock).
+		SetReferenceIds(metadata.ReferenceIDs).
 		SetFromAddresses(metadata.From).
 		SetToAddresses(metadata.To).
 		SetCcAddresses(metadata.CC).

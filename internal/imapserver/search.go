@@ -36,34 +36,16 @@ const (
 var errSearchTooLarge = &imap.Error{Type: imap.StatusResponseTypeNo, Code: imap.ResponseCodeLimit, Text: "Search exceeds server limits; narrow the criteria"}
 
 func (s *session) Search(kind goimapserver.NumKind, criteria *imap.SearchCriteria, options *imap.SearchOptions) (*imap.SearchData, error) {
-	if s.view == nil {
-		return nil, errNotSelected
-	}
-	ctx := context.Background()
-	if err := s.resync(ctx, nil, syncMode{}); err != nil {
+	matches, err := s.matchingMessages(criteria)
+	if err != nil {
 		return nil, err
 	}
-	sc := &searchContext{ctx: ctx, session: s}
 	var seqSet imap.SeqSet
 	var uidSet imap.UIDSet
-	var count uint32
 	var minNum, maxNum uint32
-	err := s.searchCandidates(ctx, func(candidate searchCandidate) error {
-		sc.scanned++
-		if sc.scanned > searchMaxMessages {
-			return errSearchTooLarge
-		}
-		matched, err := sc.matches(criteria, &candidate)
-		if err != nil {
-			return err
-		}
-		if !matched {
-			return nil
-		}
-		count++
-		num := uint32(candidate.index + 1)
+	for _, candidate := range matches {
+		num := candidate.number(kind)
 		if kind == goimapserver.NumKindUID {
-			num = candidate.entry.uid
 			uidSet.AddNum(imap.UID(num))
 		} else {
 			seqSet.AddNum(num)
@@ -74,12 +56,8 @@ func (s *session) Search(kind goimapserver.NumKind, criteria *imap.SearchCriteri
 		if num > maxNum {
 			maxNum = num
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
-	data := &imap.SearchData{Count: count, Min: minNum, Max: maxNum}
+	data := &imap.SearchData{Count: uint32(len(matches)), Min: minNum, Max: maxNum}
 	if kind == goimapserver.NumKindUID {
 		data.All = uidSet
 	} else {
@@ -88,7 +66,84 @@ func (s *session) Search(kind goimapserver.NumKind, criteria *imap.SearchCriteri
 	return data, nil
 }
 
-func (s *session) searchCandidates(ctx context.Context, visit func(searchCandidate) error) error {
+func (s *session) matchingMessages(criteria *imap.SearchCriteria) ([]searchCandidate, error) {
+	if s.view == nil {
+		return nil, errNotSelected
+	}
+	ctx := context.Background()
+	if err := s.resync(ctx, nil, syncMode{}); err != nil {
+		return nil, err
+	}
+	sc := &searchContext{ctx: ctx, session: s}
+	var matches []searchCandidate
+	err := s.searchCandidates(ctx, needsHeaderMap(criteria), func(candidate searchCandidate) error {
+		sc.scanned++
+		if sc.scanned > searchMaxMessages {
+			return errSearchTooLarge
+		}
+		matched, err := sc.matches(criteria, &candidate)
+		if err != nil || !matched {
+			return err
+		}
+		candidate.raw = nil
+		matches = append(matches, candidate)
+		return nil
+	})
+	return matches, err
+}
+
+func (c searchCandidate) number(kind goimapserver.NumKind) uint32 {
+	if kind == goimapserver.NumKindUID {
+		return c.entry.uid
+	}
+	return uint32(c.index + 1)
+}
+
+func needsHeaderMap(criteria *imap.SearchCriteria) bool {
+	if criteria == nil {
+		return false
+	}
+	for _, field := range criteria.Header {
+		switch strings.ToLower(field.Key) {
+		case "from", "to", "cc", "bcc", "subject":
+		default:
+			return true
+		}
+	}
+	for i := range criteria.Not {
+		if needsHeaderMap(&criteria.Not[i]) {
+			return true
+		}
+	}
+	for i := range criteria.Or {
+		if needsHeaderMap(&criteria.Or[i][0]) || needsHeaderMap(&criteria.Or[i][1]) {
+			return true
+		}
+	}
+	return false
+}
+
+func searchMessageFields(withHeaders bool) []string {
+	fields := []string{
+		message.FieldID,
+		message.FieldBlobKey,
+		message.FieldSizeBytes,
+		message.FieldDate,
+		message.FieldSubject,
+		message.FieldFromAddresses,
+		message.FieldToAddresses,
+		message.FieldCcAddresses,
+		message.FieldBccAddresses,
+		message.FieldRfcMessageID,
+		message.FieldReferenceIds,
+	}
+	if withHeaders {
+		fields = append(fields, message.FieldHeaders)
+	}
+	return fields
+}
+
+func (s *session) searchCandidates(ctx context.Context, withHeaders bool, visit func(searchCandidate) error) error {
 	entries := s.view.entries
 	for start := 0; start < len(entries); start += searchBatchSize {
 		end := min(start+searchBatchSize, len(entries))
@@ -111,7 +166,7 @@ func (s *session) searchCandidates(ctx context.Context, visit func(searchCandida
 			items[item.ID] = item
 			messageIDs = append(messageIDs, item.MessageID)
 		}
-		msgRows, err := s.client.Message.Query().Where(message.IDIn(messageIDs...)).All(ctx)
+		msgRows, err := s.client.Message.Query().Where(message.IDIn(messageIDs...)).Select(searchMessageFields(withHeaders)...).All(ctx)
 		if err != nil {
 			return err
 		}

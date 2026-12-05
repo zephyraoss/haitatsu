@@ -16,6 +16,8 @@ const extractLimit = 8192
 type Metadata struct {
 	RFCMessageID string
 	Headers      map[string][]string
+	HeaderBlock  []byte
+	ReferenceIDs []string
 	From         []string
 	To           []string
 	CC           []string
@@ -36,13 +38,15 @@ type Attachment struct {
 func Parse(data []byte) Metadata {
 	reader, _ := newBoundedReader(bytes.NewReader(data))
 	if reader == nil {
-		return Metadata{Headers: map[string][]string{}}
+		return Metadata{Headers: map[string][]string{}, HeaderBlock: HeaderBlock(data), ReferenceIDs: []string{}}
 	}
 	defer reader.Close()
 
 	metadata := Metadata{
 		RFCMessageID: headerMessageID(reader.Header),
 		Headers:      headerMap(reader.Header.Header),
+		HeaderBlock:  HeaderBlock(data),
+		ReferenceIDs: referenceIDs(reader.Header),
 		From:         addressList(reader.Header, "From"),
 		To:           addressList(reader.Header, "To"),
 		CC:           addressList(reader.Header, "Cc"),

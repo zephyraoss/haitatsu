@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/zephyraoss/haitatsu/internal/database/ent"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/mailboxmessage"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/message"
+	"github.com/zephyraoss/haitatsu/internal/mailparse"
 	"github.com/zephyraoss/haitatsu/internal/mailstore"
 )
 
@@ -28,8 +30,9 @@ func (s *session) Fetch(w *goimapserver.FetchWriter, numSet imap.NumSet, options
 	if err := s.resync(ctx, nil, syncMode{}); err != nil {
 		return err
 	}
-	needsBlob := options.BodyStructure != nil || len(options.BodySection) > 0 || len(options.BinarySection) > 0 || len(options.BinarySectionSize) > 0
-	needsMessage := needsBlob || options.Envelope || options.RFC822Size
+	needsBlob := needsFullMessage(options)
+	needsHeader := options.Envelope || len(options.BodySection) > 0
+	needsMessage := needsBlob || needsHeader || options.RFC822Size
 	needsItem := options.InternalDate
 	selected := s.view.selected(numSet)
 	var (
@@ -43,7 +46,7 @@ func (s *session) Fetch(w *goimapserver.FetchWriter, numSet imap.NumSet, options
 		}
 	}
 	if needsMessage {
-		if msgsByID, err = s.loadMessages(ctx, selected); err != nil {
+		if msgsByID, err = s.loadMessages(ctx, selected, needsHeader); err != nil {
 			return err
 		}
 	}
@@ -75,16 +78,16 @@ func (s *session) Fetch(w *goimapserver.FetchWriter, numSet imap.NumSet, options
 			if options.RFC822Size {
 				writer.WriteRFC822Size(msg.SizeBytes)
 			}
-			readBlob := needsBlob || (options.Envelope && len(msg.Headers) == 0)
-			if options.Envelope && !readBlob {
-				writer.WriteEnvelope(goimapserver.ExtractEnvelope(storedHeader(msg.Headers)))
+			needsSource := needsBlob || len(options.BodySection) > 0 || (options.Envelope && msg.HeaderBlock == nil && len(msg.Headers) == 0)
+			if options.Envelope && !needsSource {
+				writer.WriteEnvelope(goimapserver.ExtractEnvelope(envelopeHeader(msg)))
 			}
-			if readBlob {
-				raw, err := s.blobs.GetMessage(ctx, msg.BlobKey)
+			if needsSource {
+				source, err := s.messageSource(ctx, msg, needsBlob)
 				if err != nil {
 					return err
 				}
-				if err := writeBody(writer, raw, options); err != nil {
+				if err := writeBody(writer, source, options); err != nil {
 					return err
 				}
 				if !item.flags.Seen && !s.readOnly && marksSeen(options) {
@@ -122,7 +125,52 @@ func (s *session) loadMailboxMessages(ctx context.Context, selected []int) (map[
 	return result, nil
 }
 
-func (s *session) loadMessages(ctx context.Context, selected []int) (map[string]*ent.Message, error) {
+func needsFullMessage(options *imap.FetchOptions) bool {
+	if options.BodyStructure != nil || len(options.BinarySection) > 0 || len(options.BinarySectionSize) > 0 {
+		return true
+	}
+	for _, section := range options.BodySection {
+		if len(section.Part) > 0 || section.Specifier != imap.PartSpecifierHeader {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *session) messageSource(ctx context.Context, msg *ent.Message, needsBlob bool) ([]byte, error) {
+	if !needsBlob && msg.HeaderBlock != nil {
+		return msg.HeaderBlock, nil
+	}
+	raw, err := s.blobs.GetMessage(ctx, msg.BlobKey)
+	if err != nil {
+		return nil, err
+	}
+	if msg.HeaderBlock == nil {
+		s.saveHeaderBlock(ctx, msg, raw)
+	}
+	return raw, nil
+}
+
+func (s *session) saveHeaderBlock(ctx context.Context, msg *ent.Message, raw []byte) {
+	block := mailparse.HeaderBlock(raw)
+	if block == nil {
+		return
+	}
+	if err := s.client.Message.UpdateOneID(msg.ID).SetHeaderBlock(block).Exec(ctx); err != nil {
+		slog.Warn("store imap header block failed", "message_id", msg.ID, "error", err)
+		return
+	}
+	msg.HeaderBlock = block
+}
+
+func envelopeHeader(msg *ent.Message) textproto.Header {
+	if msg.HeaderBlock != nil {
+		return messageHeader(msg.HeaderBlock)
+	}
+	return storedHeader(msg.Headers)
+}
+
+func (s *session) loadMessages(ctx context.Context, selected []int, withHeader bool) (map[string]*ent.Message, error) {
 	seen := make(map[string]struct{}, len(selected))
 	ids := make([]string, 0, len(selected))
 	for _, index := range selected {
@@ -136,11 +184,15 @@ func (s *session) loadMessages(ctx context.Context, selected []int) (map[string]
 		seen[item.messageID] = struct{}{}
 		ids = append(ids, item.messageID)
 	}
+	fields := []string{message.FieldID, message.FieldBlobKey, message.FieldSizeBytes}
+	if withHeader {
+		fields = append(fields, message.FieldHeaders, message.FieldHeaderBlock)
+	}
 	result := make(map[string]*ent.Message, len(ids))
 	for start := 0; start < len(ids); start += fetchBatchSize {
 		rows, err := s.client.Message.Query().
 			Where(message.IDIn(ids[start:min(start+fetchBatchSize, len(ids))]...)).
-			Select(message.FieldID, message.FieldBlobKey, message.FieldSizeBytes, message.FieldHeaders).
+			Select(fields...).
 			All(ctx)
 		if err != nil {
 			return nil, err

@@ -309,15 +309,15 @@ func init() {
 	messageFields := schema.Message{}.Fields()
 	_ = messageFields
 	// messageDescSpamScore is the schema descriptor for spam_score field.
-	messageDescSpamScore := messageFields[16].Descriptor()
+	messageDescSpamScore := messageFields[18].Descriptor()
 	// message.DefaultSpamScore holds the default value on creation for the spam_score field.
 	message.DefaultSpamScore = messageDescSpamScore.Default.(float64)
 	// messageDescCreatedAt is the schema descriptor for created_at field.
-	messageDescCreatedAt := messageFields[18].Descriptor()
+	messageDescCreatedAt := messageFields[20].Descriptor()
 	// message.DefaultCreatedAt holds the default value on creation for the created_at field.
 	message.DefaultCreatedAt = messageDescCreatedAt.Default.(func() time.Time)
 	// messageDescUpdatedAt is the schema descriptor for updated_at field.
-	messageDescUpdatedAt := messageFields[19].Descriptor()
+	messageDescUpdatedAt := messageFields[21].Descriptor()
 	// message.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	message.DefaultUpdatedAt = messageDescUpdatedAt.Default.(func() time.Time)
 	// message.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.

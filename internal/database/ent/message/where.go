@@ -89,6 +89,11 @@ func SizeBytes(v int64) predicate.Message {
 	return predicate.Message(sql.FieldEQ(FieldSizeBytes, v))
 }
 
+// HeaderBlock applies equality check predicate on the "header_block" field. It's identical to HeaderBlockEQ.
+func HeaderBlock(v []byte) predicate.Message {
+	return predicate.Message(sql.FieldEQ(FieldHeaderBlock, v))
+}
+
 // Subject applies equality check predicate on the "subject" field. It's identical to SubjectEQ.
 func Subject(v string) predicate.Message {
 	return predicate.Message(sql.FieldEQ(FieldSubject, v))
@@ -447,6 +452,66 @@ func HeadersIsNil() predicate.Message {
 // HeadersNotNil applies the NotNil predicate on the "headers" field.
 func HeadersNotNil() predicate.Message {
 	return predicate.Message(sql.FieldNotNull(FieldHeaders))
+}
+
+// HeaderBlockEQ applies the EQ predicate on the "header_block" field.
+func HeaderBlockEQ(v []byte) predicate.Message {
+	return predicate.Message(sql.FieldEQ(FieldHeaderBlock, v))
+}
+
+// HeaderBlockNEQ applies the NEQ predicate on the "header_block" field.
+func HeaderBlockNEQ(v []byte) predicate.Message {
+	return predicate.Message(sql.FieldNEQ(FieldHeaderBlock, v))
+}
+
+// HeaderBlockIn applies the In predicate on the "header_block" field.
+func HeaderBlockIn(vs ...[]byte) predicate.Message {
+	return predicate.Message(sql.FieldIn(FieldHeaderBlock, vs...))
+}
+
+// HeaderBlockNotIn applies the NotIn predicate on the "header_block" field.
+func HeaderBlockNotIn(vs ...[]byte) predicate.Message {
+	return predicate.Message(sql.FieldNotIn(FieldHeaderBlock, vs...))
+}
+
+// HeaderBlockGT applies the GT predicate on the "header_block" field.
+func HeaderBlockGT(v []byte) predicate.Message {
+	return predicate.Message(sql.FieldGT(FieldHeaderBlock, v))
+}
+
+// HeaderBlockGTE applies the GTE predicate on the "header_block" field.
+func HeaderBlockGTE(v []byte) predicate.Message {
+	return predicate.Message(sql.FieldGTE(FieldHeaderBlock, v))
+}
+
+// HeaderBlockLT applies the LT predicate on the "header_block" field.
+func HeaderBlockLT(v []byte) predicate.Message {
+	return predicate.Message(sql.FieldLT(FieldHeaderBlock, v))
+}
+
+// HeaderBlockLTE applies the LTE predicate on the "header_block" field.
+func HeaderBlockLTE(v []byte) predicate.Message {
+	return predicate.Message(sql.FieldLTE(FieldHeaderBlock, v))
+}
+
+// HeaderBlockIsNil applies the IsNil predicate on the "header_block" field.
+func HeaderBlockIsNil() predicate.Message {
+	return predicate.Message(sql.FieldIsNull(FieldHeaderBlock))
+}
+
+// HeaderBlockNotNil applies the NotNil predicate on the "header_block" field.
+func HeaderBlockNotNil() predicate.Message {
+	return predicate.Message(sql.FieldNotNull(FieldHeaderBlock))
+}
+
+// ReferenceIdsIsNil applies the IsNil predicate on the "reference_ids" field.
+func ReferenceIdsIsNil() predicate.Message {
+	return predicate.Message(sql.FieldIsNull(FieldReferenceIds))
+}
+
+// ReferenceIdsNotNil applies the NotNil predicate on the "reference_ids" field.
+func ReferenceIdsNotNil() predicate.Message {
+	return predicate.Message(sql.FieldNotNull(FieldReferenceIds))
 }
 
 // FromAddressesIsNil applies the IsNil predicate on the "from_addresses" field.

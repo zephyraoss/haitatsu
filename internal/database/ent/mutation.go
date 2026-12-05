@@ -10796,6 +10796,9 @@ type MessageMutation struct {
 	size_bytes           *int64
 	addsize_bytes        *int64
 	headers              *map[string][]string
+	header_block         *[]byte
+	reference_ids        *[]string
+	appendreference_ids  []string
 	from_addresses       *[]string
 	appendfrom_addresses []string
 	to_addresses         *[]string
@@ -11186,6 +11189,120 @@ func (m *MessageMutation) HeadersCleared() bool {
 func (m *MessageMutation) ResetHeaders() {
 	m.headers = nil
 	delete(m.clearedFields, message.FieldHeaders)
+}
+
+// SetHeaderBlock sets the "header_block" field.
+func (m *MessageMutation) SetHeaderBlock(b []byte) {
+	m.header_block = &b
+}
+
+// HeaderBlock returns the value of the "header_block" field in the mutation.
+func (m *MessageMutation) HeaderBlock() (r []byte, exists bool) {
+	v := m.header_block
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldHeaderBlock returns the old "header_block" field's value of the Message entity.
+// If the Message object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MessageMutation) OldHeaderBlock(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldHeaderBlock is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldHeaderBlock requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldHeaderBlock: %w", err)
+	}
+	return oldValue.HeaderBlock, nil
+}
+
+// ClearHeaderBlock clears the value of the "header_block" field.
+func (m *MessageMutation) ClearHeaderBlock() {
+	m.header_block = nil
+	m.clearedFields[message.FieldHeaderBlock] = struct{}{}
+}
+
+// HeaderBlockCleared returns if the "header_block" field was cleared in this mutation.
+func (m *MessageMutation) HeaderBlockCleared() bool {
+	_, ok := m.clearedFields[message.FieldHeaderBlock]
+	return ok
+}
+
+// ResetHeaderBlock resets all changes to the "header_block" field.
+func (m *MessageMutation) ResetHeaderBlock() {
+	m.header_block = nil
+	delete(m.clearedFields, message.FieldHeaderBlock)
+}
+
+// SetReferenceIds sets the "reference_ids" field.
+func (m *MessageMutation) SetReferenceIds(s []string) {
+	m.reference_ids = &s
+	m.appendreference_ids = nil
+}
+
+// ReferenceIds returns the value of the "reference_ids" field in the mutation.
+func (m *MessageMutation) ReferenceIds() (r []string, exists bool) {
+	v := m.reference_ids
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReferenceIds returns the old "reference_ids" field's value of the Message entity.
+// If the Message object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MessageMutation) OldReferenceIds(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReferenceIds is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReferenceIds requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReferenceIds: %w", err)
+	}
+	return oldValue.ReferenceIds, nil
+}
+
+// AppendReferenceIds adds s to the "reference_ids" field.
+func (m *MessageMutation) AppendReferenceIds(s []string) {
+	m.appendreference_ids = append(m.appendreference_ids, s...)
+}
+
+// AppendedReferenceIds returns the list of values that were appended to the "reference_ids" field in this mutation.
+func (m *MessageMutation) AppendedReferenceIds() ([]string, bool) {
+	if len(m.appendreference_ids) == 0 {
+		return nil, false
+	}
+	return m.appendreference_ids, true
+}
+
+// ClearReferenceIds clears the value of the "reference_ids" field.
+func (m *MessageMutation) ClearReferenceIds() {
+	m.reference_ids = nil
+	m.appendreference_ids = nil
+	m.clearedFields[message.FieldReferenceIds] = struct{}{}
+}
+
+// ReferenceIdsCleared returns if the "reference_ids" field was cleared in this mutation.
+func (m *MessageMutation) ReferenceIdsCleared() bool {
+	_, ok := m.clearedFields[message.FieldReferenceIds]
+	return ok
+}
+
+// ResetReferenceIds resets all changes to the "reference_ids" field.
+func (m *MessageMutation) ResetReferenceIds() {
+	m.reference_ids = nil
+	m.appendreference_ids = nil
+	delete(m.clearedFields, message.FieldReferenceIds)
 }
 
 // SetFromAddresses sets the "from_addresses" field.
@@ -11969,7 +12086,7 @@ func (m *MessageMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MessageMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 22)
 	if m.trace_id != nil {
 		fields = append(fields, message.FieldTraceID)
 	}
@@ -11987,6 +12104,12 @@ func (m *MessageMutation) Fields() []string {
 	}
 	if m.headers != nil {
 		fields = append(fields, message.FieldHeaders)
+	}
+	if m.header_block != nil {
+		fields = append(fields, message.FieldHeaderBlock)
+	}
+	if m.reference_ids != nil {
+		fields = append(fields, message.FieldReferenceIds)
 	}
 	if m.from_addresses != nil {
 		fields = append(fields, message.FieldFromAddresses)
@@ -12050,6 +12173,10 @@ func (m *MessageMutation) Field(name string) (ent.Value, bool) {
 		return m.SizeBytes()
 	case message.FieldHeaders:
 		return m.Headers()
+	case message.FieldHeaderBlock:
+		return m.HeaderBlock()
+	case message.FieldReferenceIds:
+		return m.ReferenceIds()
 	case message.FieldFromAddresses:
 		return m.FromAddresses()
 	case message.FieldToAddresses:
@@ -12099,6 +12226,10 @@ func (m *MessageMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldSizeBytes(ctx)
 	case message.FieldHeaders:
 		return m.OldHeaders(ctx)
+	case message.FieldHeaderBlock:
+		return m.OldHeaderBlock(ctx)
+	case message.FieldReferenceIds:
+		return m.OldReferenceIds(ctx)
 	case message.FieldFromAddresses:
 		return m.OldFromAddresses(ctx)
 	case message.FieldToAddresses:
@@ -12177,6 +12308,20 @@ func (m *MessageMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetHeaders(v)
+		return nil
+	case message.FieldHeaderBlock:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetHeaderBlock(v)
+		return nil
+	case message.FieldReferenceIds:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReferenceIds(v)
 		return nil
 	case message.FieldFromAddresses:
 		v, ok := value.([]string)
@@ -12339,6 +12484,12 @@ func (m *MessageMutation) ClearedFields() []string {
 	if m.FieldCleared(message.FieldHeaders) {
 		fields = append(fields, message.FieldHeaders)
 	}
+	if m.FieldCleared(message.FieldHeaderBlock) {
+		fields = append(fields, message.FieldHeaderBlock)
+	}
+	if m.FieldCleared(message.FieldReferenceIds) {
+		fields = append(fields, message.FieldReferenceIds)
+	}
 	if m.FieldCleared(message.FieldFromAddresses) {
 		fields = append(fields, message.FieldFromAddresses)
 	}
@@ -12391,6 +12542,12 @@ func (m *MessageMutation) ClearField(name string) error {
 		return nil
 	case message.FieldHeaders:
 		m.ClearHeaders()
+		return nil
+	case message.FieldHeaderBlock:
+		m.ClearHeaderBlock()
+		return nil
+	case message.FieldReferenceIds:
+		m.ClearReferenceIds()
 		return nil
 	case message.FieldFromAddresses:
 		m.ClearFromAddresses()
@@ -12450,6 +12607,12 @@ func (m *MessageMutation) ResetField(name string) error {
 		return nil
 	case message.FieldHeaders:
 		m.ResetHeaders()
+		return nil
+	case message.FieldHeaderBlock:
+		m.ResetHeaderBlock()
+		return nil
+	case message.FieldReferenceIds:
+		m.ResetReferenceIds()
 		return nil
 	case message.FieldFromAddresses:
 		m.ResetFromAddresses()

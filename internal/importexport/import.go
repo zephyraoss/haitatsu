@@ -765,6 +765,8 @@ func (w *ImportWorker) messageForRaw(ctx context.Context, sha string, raw []byte
 		SetSha256(sha).
 		SetSizeBytes(int64(len(raw))).
 		SetHeaders(metadata.Headers).
+		SetHeaderBlock(metadata.HeaderBlock).
+		SetReferenceIds(metadata.ReferenceIDs).
 		SetFromAddresses(metadata.From).
 		SetToAddresses(metadata.To).
 		SetCcAddresses(metadata.CC).

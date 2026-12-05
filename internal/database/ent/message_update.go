@@ -124,6 +124,36 @@ func (_u *MessageUpdate) ClearHeaders() *MessageUpdate {
 	return _u
 }
 
+// SetHeaderBlock sets the "header_block" field.
+func (_u *MessageUpdate) SetHeaderBlock(v []byte) *MessageUpdate {
+	_u.mutation.SetHeaderBlock(v)
+	return _u
+}
+
+// ClearHeaderBlock clears the value of the "header_block" field.
+func (_u *MessageUpdate) ClearHeaderBlock() *MessageUpdate {
+	_u.mutation.ClearHeaderBlock()
+	return _u
+}
+
+// SetReferenceIds sets the "reference_ids" field.
+func (_u *MessageUpdate) SetReferenceIds(v []string) *MessageUpdate {
+	_u.mutation.SetReferenceIds(v)
+	return _u
+}
+
+// AppendReferenceIds appends value to the "reference_ids" field.
+func (_u *MessageUpdate) AppendReferenceIds(v []string) *MessageUpdate {
+	_u.mutation.AppendReferenceIds(v)
+	return _u
+}
+
+// ClearReferenceIds clears the value of the "reference_ids" field.
+func (_u *MessageUpdate) ClearReferenceIds() *MessageUpdate {
+	_u.mutation.ClearReferenceIds()
+	return _u
+}
+
 // SetFromAddresses sets the "from_addresses" field.
 func (_u *MessageUpdate) SetFromAddresses(v []string) *MessageUpdate {
 	_u.mutation.SetFromAddresses(v)
@@ -430,6 +460,23 @@ func (_u *MessageUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.HeadersCleared() {
 		_spec.ClearField(message.FieldHeaders, field.TypeJSON)
 	}
+	if value, ok := _u.mutation.HeaderBlock(); ok {
+		_spec.SetField(message.FieldHeaderBlock, field.TypeBytes, value)
+	}
+	if _u.mutation.HeaderBlockCleared() {
+		_spec.ClearField(message.FieldHeaderBlock, field.TypeBytes)
+	}
+	if value, ok := _u.mutation.ReferenceIds(); ok {
+		_spec.SetField(message.FieldReferenceIds, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedReferenceIds(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, message.FieldReferenceIds, value)
+		})
+	}
+	if _u.mutation.ReferenceIdsCleared() {
+		_spec.ClearField(message.FieldReferenceIds, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.FromAddresses(); ok {
 		_spec.SetField(message.FieldFromAddresses, field.TypeJSON, value)
 	}
@@ -642,6 +689,36 @@ func (_u *MessageUpdateOne) SetHeaders(v map[string][]string) *MessageUpdateOne 
 // ClearHeaders clears the value of the "headers" field.
 func (_u *MessageUpdateOne) ClearHeaders() *MessageUpdateOne {
 	_u.mutation.ClearHeaders()
+	return _u
+}
+
+// SetHeaderBlock sets the "header_block" field.
+func (_u *MessageUpdateOne) SetHeaderBlock(v []byte) *MessageUpdateOne {
+	_u.mutation.SetHeaderBlock(v)
+	return _u
+}
+
+// ClearHeaderBlock clears the value of the "header_block" field.
+func (_u *MessageUpdateOne) ClearHeaderBlock() *MessageUpdateOne {
+	_u.mutation.ClearHeaderBlock()
+	return _u
+}
+
+// SetReferenceIds sets the "reference_ids" field.
+func (_u *MessageUpdateOne) SetReferenceIds(v []string) *MessageUpdateOne {
+	_u.mutation.SetReferenceIds(v)
+	return _u
+}
+
+// AppendReferenceIds appends value to the "reference_ids" field.
+func (_u *MessageUpdateOne) AppendReferenceIds(v []string) *MessageUpdateOne {
+	_u.mutation.AppendReferenceIds(v)
+	return _u
+}
+
+// ClearReferenceIds clears the value of the "reference_ids" field.
+func (_u *MessageUpdateOne) ClearReferenceIds() *MessageUpdateOne {
+	_u.mutation.ClearReferenceIds()
 	return _u
 }
 
@@ -980,6 +1057,23 @@ func (_u *MessageUpdateOne) sqlSave(ctx context.Context) (_node *Message, err er
 	}
 	if _u.mutation.HeadersCleared() {
 		_spec.ClearField(message.FieldHeaders, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.HeaderBlock(); ok {
+		_spec.SetField(message.FieldHeaderBlock, field.TypeBytes, value)
+	}
+	if _u.mutation.HeaderBlockCleared() {
+		_spec.ClearField(message.FieldHeaderBlock, field.TypeBytes)
+	}
+	if value, ok := _u.mutation.ReferenceIds(); ok {
+		_spec.SetField(message.FieldReferenceIds, field.TypeJSON, value)
+	}
+	if value, ok := _u.mutation.AppendedReferenceIds(); ok {
+		_spec.AddModifier(func(u *sql.UpdateBuilder) {
+			sqljson.Append(u, message.FieldReferenceIds, value)
+		})
+	}
+	if _u.mutation.ReferenceIdsCleared() {
+		_spec.ClearField(message.FieldReferenceIds, field.TypeJSON)
 	}
 	if value, ok := _u.mutation.FromAddresses(); ok {
 		_spec.SetField(message.FieldFromAddresses, field.TypeJSON, value)
