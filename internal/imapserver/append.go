@@ -61,11 +61,17 @@ func (s *session) Append(mailboxName string, r imap.LiteralReader, options *imap
 	} else if ok {
 		return &imap.AppendData{UID: imap.UID(existing.UID), UIDValidity: c.uidValidity}, nil
 	}
+	var submittedCopy *ent.MailboxMessage
+	if c.folder.Name == "Sent" {
+		if submittedCopy, err = s.findInFolderByRFCMessageID(ctx, c.folder.ID, metadata.RFCMessageID); err != nil {
+			return nil, err
+		}
+	}
 	msg, err := s.storeMessage(ctx, raw, metadata)
 	if err != nil {
 		return nil, err
 	}
-	item, err := s.store.Attach(ctx, mailstore.Attach{
+	attach := mailstore.Attach{
 		MailboxID:    s.mailboxID,
 		MessageID:    msg.ID,
 		FolderID:     c.folder.ID,
@@ -73,7 +79,13 @@ func (s *session) Append(mailboxName string, r imap.LiteralReader, options *imap
 		Flags:        flags,
 		CreatedAt:    createdAt,
 		EnforceQuota: true,
-	})
+	}
+	var item *ent.MailboxMessage
+	if submittedCopy != nil {
+		item, err = s.store.Replace(ctx, submittedCopy, attach)
+	} else {
+		item, err = s.store.Attach(ctx, attach)
+	}
 	if err != nil {
 		if errors.Is(err, mailstore.ErrOverQuota) {
 			return nil, errOverQuota
@@ -138,6 +150,21 @@ func (s *session) existingAppend(ctx context.Context, folderID string, sha strin
 		return nil, false, err
 	}
 	return item, true, nil
+}
+
+func (s *session) findInFolderByRFCMessageID(ctx context.Context, folderID string, rfcMessageID string) (*ent.MailboxMessage, error) {
+	if rfcMessageID == "" {
+		return nil, nil
+	}
+	messageIDs, err := s.client.Message.Query().Where(message.RfcMessageIDEQ(rfcMessageID)).IDs(ctx)
+	if err != nil || len(messageIDs) == 0 {
+		return nil, err
+	}
+	item, err := s.client.MailboxMessage.Query().Where(mailboxmessage.MailboxIDEQ(s.mailboxID), mailboxmessage.MessageIDIn(messageIDs...), mailboxmessage.FolderIDEQ(folderID), mailboxmessage.DeletedAtIsNil()).First(ctx)
+	if ent.IsNotFound(err) {
+		return nil, nil
+	}
+	return item, err
 }
 
 func (s *session) storeMessage(ctx context.Context, raw []byte, metadata mailparse.Metadata) (*ent.Message, error) {

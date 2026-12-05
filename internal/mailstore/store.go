@@ -302,6 +302,28 @@ func (s *Store) SoftDeleteMany(ctx context.Context, items []*ent.MailboxMessage)
 	return nil
 }
 
+func (s *Store) Replace(ctx context.Context, old *ent.MailboxMessage, params Attach) (*ent.MailboxMessage, error) {
+	tx, err := s.client.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := softDeleteInTx(ctx, tx.Client(), old); err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	item, err := attachInTx(ctx, tx.Client(), params)
+	if err != nil {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	s.notifier.Publish(ctx, Change{MailboxID: old.MailboxID, Container: FolderContainer(old.FolderID), Kind: ChangeExpunge, UID: old.UID})
+	s.NotifyAttached(ctx, params, item)
+	return item, nil
+}
+
 func (s *Store) softDeleteBatch(ctx context.Context, mailboxID string, items []*ent.MailboxMessage) error {
 	ids := make([]string, 0, len(items))
 	for _, item := range items {

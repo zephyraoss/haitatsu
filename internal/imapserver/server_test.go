@@ -485,6 +485,48 @@ func TestAppendDedupesOnlyIdenticalBytes(t *testing.T) {
 	}
 }
 
+func TestAppendToSentReplacesSubmittedCopyWithSameMessageID(t *testing.T) {
+	h := newHarness(t)
+	submitted := testutil.RawMessage("sent")
+	other := testutil.RawMessage("other")
+	h.deliverRaw("Sent", submitted)
+	h.deliverRaw("Sent", other)
+	client := h.dial(nil)
+	clientCopy := []byte(strings.Replace(string(submitted), "To: rcpt@example.com\r\n", "To: rcpt@example.com\r\nBcc: hidden@example.com\r\n", 1))
+	cmd := client.Append("Sent", int64(len(clientCopy)), &imap.AppendOptions{Flags: []imap.Flag{imap.FlagSeen}})
+	if _, err := cmd.Write(clientCopy); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Close(); err != nil {
+		t.Fatal(err)
+	}
+	appended, err := cmd.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Select("Sent", nil).Wait(); err != nil {
+		t.Fatal(err)
+	}
+	fetched, err := client.Fetch(imap.SeqSetNum(1, 2), &imap.FetchOptions{UID: true, Envelope: true}).Collect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fetched) != 2 {
+		t.Fatalf("sent has %d messages, want 2", len(fetched))
+	}
+	replaced := fetched[1]
+	if replaced.UID != appended.UID || replaced.Envelope.Subject != "sent" || len(replaced.Envelope.Bcc) != 1 {
+		t.Fatalf("sent view = %+v, %+v", fetched[0].Envelope, replaced.Envelope)
+	}
+	reloaded, err := h.client.Mailbox.Get(context.Background(), h.mbox.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := int64(len(other) + len(mailparse.NormalizeMessage(clientCopy))); reloaded.UsedBytes != want {
+		t.Fatalf("used_bytes = %d, want %d", reloaded.UsedBytes, want)
+	}
+}
+
 func TestMoveResolvesSeqNumsBeforeExpunge(t *testing.T) {
 	h := newHarness(t)
 	first := h.deliver("INBOX", "one", mailstore.Flags{})
