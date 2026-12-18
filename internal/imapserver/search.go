@@ -2,7 +2,9 @@ package imapserver
 
 import (
 	"context"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/emersion/go-imap/v2"
 	goimapserver "github.com/emersion/go-imap/v2/imapserver"
@@ -13,17 +15,16 @@ import (
 )
 
 type searchCandidate struct {
-	index int
-	entry entry
-	item  *ent.MailboxMessage
-	msg   *ent.Message
-	raw   []byte
+	index   int
+	entry   *entry
+	arrival time.Time
+	msg     *ent.Message
+	raw     []byte
 }
 
 type searchContext struct {
 	ctx       context.Context
 	session   *session
-	scanned   int
 	blobBytes int64
 }
 
@@ -36,7 +37,7 @@ const (
 var errSearchTooLarge = &imap.Error{Type: imap.StatusResponseTypeNo, Code: imap.ResponseCodeLimit, Text: "Search exceeds server limits; narrow the criteria"}
 
 func (s *session) Search(kind goimapserver.NumKind, criteria *imap.SearchCriteria, options *imap.SearchOptions) (*imap.SearchData, error) {
-	matches, err := s.matchingMessages(criteria)
+	matches, err := s.matchingMessages(criteria, searchFields{})
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +67,7 @@ func (s *session) Search(kind goimapserver.NumKind, criteria *imap.SearchCriteri
 	return data, nil
 }
 
-func (s *session) matchingMessages(criteria *imap.SearchCriteria) ([]searchCandidate, error) {
+func (s *session) matchingMessages(criteria *imap.SearchCriteria, result searchFields) ([]searchCandidate, error) {
 	if s.view == nil {
 		return nil, errNotSelected
 	}
@@ -74,22 +75,65 @@ func (s *session) matchingMessages(criteria *imap.SearchCriteria) ([]searchCandi
 	if err := s.resync(ctx, nil, syncMode{}); err != nil {
 		return nil, err
 	}
+	candidates := make([]searchCandidate, 0, min(len(s.view.entries), searchMaxMessages))
+	for i := range s.view.entries {
+		item := &s.view.entries[i]
+		if item.gone {
+			continue
+		}
+		if len(candidates) == searchMaxMessages {
+			return nil, errSearchTooLarge
+		}
+		candidates = append(candidates, searchCandidate{index: i, entry: item})
+	}
+
 	sc := &searchContext{ctx: ctx, session: s}
-	var matches []searchCandidate
-	err := s.searchCandidates(ctx, needsHeaderMap(criteria), func(candidate searchCandidate) error {
-		sc.scanned++
-		if sc.scanned > searchMaxMessages {
-			return errSearchTooLarge
+	var fields searchFields
+	fields.addCriteria(criteria)
+	viewOnly := fields.empty()
+	if viewOnly {
+		matches, err := sc.filter(criteria, candidates)
+		if err != nil || result.empty() {
+			return matches, err
 		}
+		candidates = matches
+		fields = result
+	} else {
+		fields.arrival = fields.arrival || result.arrival
+		fields.add(result.message...)
+	}
+
+	matches := candidates[:0]
+	for batch := range slices.Chunk(candidates, searchBatchSize) {
+		rows, err := s.searchCandidates(ctx, batch, fields)
+		if err != nil {
+			return nil, err
+		}
+		if !viewOnly {
+			rows, err = sc.filter(criteria, rows)
+			if err != nil {
+				return nil, err
+			}
+		}
+		matches = append(matches, rows...)
+	}
+	return matches, nil
+}
+
+func (sc *searchContext) filter(criteria *imap.SearchCriteria, candidates []searchCandidate) ([]searchCandidate, error) {
+	matches := candidates[:0]
+	for _, candidate := range candidates {
 		matched, err := sc.matches(criteria, &candidate)
-		if err != nil || !matched {
-			return err
+		if err != nil {
+			return nil, err
 		}
-		candidate.raw = nil
-		matches = append(matches, candidate)
-		return nil
-	})
-	return matches, err
+		if matched {
+			candidate.raw = nil
+			matches = append(matches, candidate)
+		}
+	}
+	clear(candidates[len(matches):])
+	return matches, nil
 }
 
 func (c searchCandidate) number(kind goimapserver.NumKind) uint32 {
@@ -99,99 +143,128 @@ func (c searchCandidate) number(kind goimapserver.NumKind) uint32 {
 	return uint32(c.index + 1)
 }
 
-func needsHeaderMap(criteria *imap.SearchCriteria) bool {
+func (c searchCandidate) sentDate() time.Time {
+	if c.msg != nil && c.msg.Date != nil {
+		return *c.msg.Date
+	}
+	return c.arrival
+}
+
+type searchFields struct {
+	arrival bool
+	message []string
+}
+
+func (f searchFields) empty() bool {
+	return !f.arrival && len(f.message) == 0
+}
+
+func (f *searchFields) add(fields ...string) {
+	for _, field := range fields {
+		if !slices.Contains(f.message, field) {
+			f.message = append(f.message, field)
+		}
+	}
+}
+
+func (f *searchFields) addCriteria(criteria *imap.SearchCriteria) {
 	if criteria == nil {
-		return false
+		return
+	}
+	if !criteria.Since.IsZero() || !criteria.Before.IsZero() {
+		f.arrival = true
+	}
+	if !criteria.SentSince.IsZero() || !criteria.SentBefore.IsZero() {
+		f.add(message.FieldDate)
+	}
+	if criteria.Larger > 0 || criteria.Smaller > 0 {
+		f.add(message.FieldSizeBytes)
+	}
+	if len(criteria.Body) > 0 || len(criteria.Text) > 0 {
+		f.add(message.FieldBlobKey, message.FieldSizeBytes)
 	}
 	for _, field := range criteria.Header {
 		switch strings.ToLower(field.Key) {
-		case "from", "to", "cc", "bcc", "subject":
+		case "from":
+			f.add(message.FieldFromAddresses)
+		case "to":
+			f.add(message.FieldToAddresses)
+		case "cc":
+			f.add(message.FieldCcAddresses)
+		case "bcc":
+			f.add(message.FieldBccAddresses)
+		case "subject":
+			f.add(message.FieldSubject)
 		default:
-			return true
+			f.add(message.FieldHeaders)
 		}
 	}
 	for i := range criteria.Not {
-		if needsHeaderMap(&criteria.Not[i]) {
-			return true
-		}
+		f.addCriteria(&criteria.Not[i])
 	}
 	for i := range criteria.Or {
-		if needsHeaderMap(&criteria.Or[i][0]) || needsHeaderMap(&criteria.Or[i][1]) {
-			return true
-		}
+		f.addCriteria(&criteria.Or[i][0])
+		f.addCriteria(&criteria.Or[i][1])
 	}
-	return false
 }
 
-func searchMessageFields(withHeaders bool) []string {
-	fields := []string{
-		message.FieldID,
-		message.FieldBlobKey,
-		message.FieldSizeBytes,
-		message.FieldDate,
-		message.FieldSubject,
-		message.FieldFromAddresses,
-		message.FieldToAddresses,
-		message.FieldCcAddresses,
-		message.FieldBccAddresses,
-		message.FieldRfcMessageID,
-		message.FieldReferenceIds,
-	}
-	if withHeaders {
-		fields = append(fields, message.FieldHeaders)
-	}
-	return fields
-}
-
-func (s *session) searchCandidates(ctx context.Context, withHeaders bool, visit func(searchCandidate) error) error {
-	entries := s.view.entries
-	for start := 0; start < len(entries); start += searchBatchSize {
-		end := min(start+searchBatchSize, len(entries))
-		ids := make([]string, 0, end-start)
-		for _, item := range entries[start:end] {
-			if !item.gone {
-				ids = append(ids, item.itemID)
-			}
+func (s *session) searchCandidates(ctx context.Context, batch []searchCandidate, fields searchFields) ([]searchCandidate, error) {
+	ids := make([]string, 0, len(batch))
+	if len(fields.message) > 0 {
+		for _, candidate := range batch {
+			ids = append(ids, candidate.entry.messageID)
 		}
-		if len(ids) == 0 {
-			continue
-		}
-		itemRows, err := s.client.MailboxMessage.Query().Where(mailboxmessage.IDIn(ids...)).All(ctx)
+		rows, err := s.client.Message.Query().Where(message.IDIn(ids...)).Select(fields.message...).All(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		items := make(map[string]*ent.MailboxMessage, len(itemRows))
-		messageIDs := make([]string, 0, len(itemRows))
-		for _, item := range itemRows {
-			items[item.ID] = item
-			messageIDs = append(messageIDs, item.MessageID)
-		}
-		msgRows, err := s.client.Message.Query().Where(message.IDIn(messageIDs...)).Select(searchMessageFields(withHeaders)...).All(ctx)
-		if err != nil {
-			return err
-		}
-		msgs := make(map[string]*ent.Message, len(msgRows))
-		for _, msg := range msgRows {
+		msgs := make(map[string]*ent.Message, len(rows))
+		for _, msg := range rows {
 			msgs[msg.ID] = msg
 		}
-		for offset, item := range entries[start:end] {
-			if item.gone {
-				continue
-			}
-			mm, ok := items[item.itemID]
-			if !ok {
-				continue
-			}
-			msg, ok := msgs[mm.MessageID]
-			if !ok {
-				continue
-			}
-			if err := visit(searchCandidate{index: start + offset, entry: item, item: mm, msg: msg}); err != nil {
-				return err
+		found := batch[:0]
+		for _, candidate := range batch {
+			if msg := msgs[candidate.entry.messageID]; msg != nil {
+				candidate.msg = msg
+				found = append(found, candidate)
 			}
 		}
+		batch = found
 	}
-	return nil
+	fallback := slices.Contains(fields.message, message.FieldDate)
+	if !fields.arrival && !fallback {
+		return batch, nil
+	}
+	ids = ids[:0]
+	for _, candidate := range batch {
+		if fields.arrival || candidate.msg.Date == nil {
+			ids = append(ids, candidate.entry.itemID)
+		}
+	}
+	if len(ids) == 0 {
+		return batch, nil
+	}
+	rows, err := s.client.MailboxMessage.Query().Where(mailboxmessage.IDIn(ids...)).
+		Select(mailboxmessage.FieldID, mailboxmessage.FieldCreatedAt).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	arrivals := make(map[string]time.Time, len(rows))
+	for _, item := range rows {
+		arrivals[item.ID] = item.CreatedAt
+	}
+	result := batch[:0]
+	for _, candidate := range batch {
+		if fields.arrival || candidate.msg.Date == nil {
+			var ok bool
+			candidate.arrival, ok = arrivals[candidate.entry.itemID]
+			if !ok {
+				continue
+			}
+		}
+		result = append(result, candidate)
+	}
+	return result, nil
 }
 
 func (sc *searchContext) raw(candidate *searchCandidate) ([]byte, error) {
@@ -228,21 +301,16 @@ func (sc *searchContext) matches(criteria *imap.SearchCriteria, candidate *searc
 			return false, nil
 		}
 	}
-	internal := dateOnly(candidate.item.CreatedAt)
-	if !criteria.Since.IsZero() && internal.Before(dateOnly(criteria.Since)) {
+	if !criteria.Since.IsZero() && dateOnly(candidate.arrival).Before(dateOnly(criteria.Since)) {
 		return false, nil
 	}
-	if !criteria.Before.IsZero() && !internal.Before(dateOnly(criteria.Before)) {
+	if !criteria.Before.IsZero() && !dateOnly(candidate.arrival).Before(dateOnly(criteria.Before)) {
 		return false, nil
 	}
-	sent := internal
-	if candidate.msg.Date != nil {
-		sent = dateOnly(*candidate.msg.Date)
-	}
-	if !criteria.SentSince.IsZero() && sent.Before(dateOnly(criteria.SentSince)) {
+	if !criteria.SentSince.IsZero() && dateOnly(candidate.sentDate()).Before(dateOnly(criteria.SentSince)) {
 		return false, nil
 	}
-	if !criteria.SentBefore.IsZero() && !sent.Before(dateOnly(criteria.SentBefore)) {
+	if !criteria.SentBefore.IsZero() && !dateOnly(candidate.sentDate()).Before(dateOnly(criteria.SentBefore)) {
 		return false, nil
 	}
 	for _, flag := range criteria.Flag {

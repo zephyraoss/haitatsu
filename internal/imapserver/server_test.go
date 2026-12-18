@@ -3,7 +3,9 @@ package imapserver_test
 import (
 	"context"
 	"net"
+	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -261,6 +263,173 @@ func TestSearchHonoursCriteria(t *testing.T) {
 	since, _ := client.Search(&imap.SearchCriteria{SentSince: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)}, nil).Wait()
 	if len(since.AllSeqNums()) != 0 {
 		t.Fatal("future SENTSINCE should match nothing")
+	}
+}
+
+func (h *harness) countMessageQueries() *atomic.Int64 {
+	var queries atomic.Int64
+	counter := ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, q ent.Query) (ent.Value, error) {
+			queries.Add(1)
+			return next.Query(ctx, q)
+		})
+	})
+	h.client.MailboxMessage.Intercept(counter)
+	h.client.Message.Intercept(counter)
+	return &queries
+}
+
+func TestSearchFromView(t *testing.T) {
+	h := newHarness(t)
+	h.deliver("INBOX", "one", mailstore.Flags{Seen: true, Answered: true})
+	removed := h.deliver("INBOX", "two", mailstore.Flags{})
+	third := h.deliver("INBOX", "three", mailstore.Flags{Flagged: true})
+	h.deliver("INBOX", "four", mailstore.Flags{Deleted: true, Draft: true})
+	if err := h.store.SoftDelete(context.Background(), removed); err != nil {
+		t.Fatal(err)
+	}
+	queries := h.countMessageQueries()
+	client := h.dial(nil)
+	if _, err := client.Select("INBOX", nil).Wait(); err != nil {
+		t.Fatal(err)
+	}
+	options := &imap.SearchOptions{ReturnAll: true, ReturnCount: true, ReturnMin: true, ReturnMax: true}
+	flagged := imap.SearchCriteria{Flag: []imap.Flag{imap.FlagFlagged}}
+	deleted := imap.SearchCriteria{Flag: []imap.Flag{imap.FlagDeleted}}
+	subject := imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: "Subject", Value: "one"}}}
+	cases := []struct {
+		name     string
+		criteria imap.SearchCriteria
+		seq, uid string
+		needsDB  bool
+	}{
+		{"all", imap.SearchCriteria{}, "1:3", "1,3:4", false},
+		{"uid range", imap.SearchCriteria{UID: []imap.UIDSet{{{Start: 2, Stop: 3}}}}, "2", "3", false},
+		{"seq range", imap.SearchCriteria{SeqNum: []imap.SeqSet{{{Start: 2, Stop: 0}}}}, "2:3", "3:4", false},
+		{"unseen", imap.SearchCriteria{NotFlag: []imap.Flag{imap.FlagSeen}}, "2:3", "3:4", false},
+		{"not deleted", imap.SearchCriteria{Not: []imap.SearchCriteria{deleted}}, "1:2", "1,3", false},
+		{"or flags", imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{flagged, deleted}}}, "2:3", "3:4", false},
+		{"no matches", imap.SearchCriteria{Flag: []imap.Flag{imap.FlagAnswered, imap.FlagDraft}}, "", "", false},
+		{"mixed", imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{flagged, subject}}}, "1:2", "1,3", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, uid := range []bool{false, true} {
+				search, want := client.Search, tc.seq
+				if uid {
+					search, want = client.UIDSearch, tc.uid
+				}
+				queries.Store(0)
+				got, err := search(&tc.criteria, options).Wait()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if n := queries.Load(); (n > 0) != tc.needsDB {
+					t.Fatalf("uid=%t: %d message queries, needsDB=%t", uid, n, tc.needsDB)
+				}
+				slow := tc.criteria
+				slow.Larger = 1
+				reference, err := search(&slow, options).Wait()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, reference) {
+					t.Fatalf("uid=%t: got %+v, slow path returned %+v", uid, got, reference)
+				}
+				var all string
+				if got.All != nil {
+					all = got.All.String()
+				}
+				if all != want {
+					t.Fatalf("uid=%t: got %q, want %q", uid, all, want)
+				}
+			}
+		})
+	}
+	if err := h.store.SoftDelete(context.Background(), third); err != nil {
+		t.Fatal(err)
+	}
+	got, err := client.Search(&imap.SearchCriteria{}, options).Wait()
+	if err != nil || !reflect.DeepEqual(got.AllSeqNums(), []uint32{1, 3}) {
+		t.Fatalf("search with pending expunge = %+v err=%v", got, err)
+	}
+}
+
+func TestSearchAllLargeMailbox(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	folder, err := h.store.FolderByName(ctx, h.mbox.ID, "INBOX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const count, batchSize = 2500, 100
+	for start := 0; start < count; start += batchSize {
+		var messages []*ent.MessageCreate
+		var items []*ent.MailboxMessageCreate
+		for i := range batchSize {
+			id := ids.New().String()
+			messages = append(messages, h.client.Message.Create().SetID(id).SetTraceID("t").SetBlobKey(id).SetSha256(id).SetSizeBytes(42))
+			items = append(items, h.client.MailboxMessage.Create().SetMailboxID(h.mbox.ID).SetFolderID(folder.ID).
+				SetMessageID(id).SetUID(uint32(start+i+1)).SetOriginalRcpt("alice@example.test").SetBaseRcpt("alice@example.test"))
+		}
+		if err := h.client.Message.CreateBulk(messages...).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.client.MailboxMessage.CreateBulk(items...).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := h.client.Folder.UpdateOne(folder).SetUIDNext(count + 1).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	queries := h.countMessageQueries()
+	client := h.dial(nil)
+	if _, err := client.Select("INBOX", nil).Wait(); err != nil {
+		t.Fatal(err)
+	}
+	queries.Store(0)
+	got, err := client.UIDSearch(&imap.SearchCriteria{}, &imap.SearchOptions{ReturnAll: true, ReturnCount: true, ReturnMin: true, ReturnMax: true}).Wait()
+	if err != nil || got.Count != count || got.Min != 1 || got.Max != count || len(got.AllUIDs()) != count {
+		t.Fatalf("search all = %+v err=%v", got, err)
+	}
+	if n := queries.Load(); n != 0 {
+		t.Fatalf("UID SEARCH ALL made %d message queries after SELECT", n)
+	}
+}
+
+func TestSortDateFallsBackToArrival(t *testing.T) {
+	h := newHarness(t)
+	first := h.deliver("INBOX", "one", mailstore.Flags{})
+	missing := h.deliver("INBOX", "two", mailstore.Flags{Seen: true})
+	early := h.deliver("INBOX", "three", mailstore.Flags{})
+	ctx := context.Background()
+	if err := h.client.Message.UpdateOneID(first.MessageID).SetDate(missing.CreatedAt).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.client.Message.UpdateOneID(missing.MessageID).ClearDate().Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.client.Message.UpdateOneID(early.MessageID).SetDate(missing.CreatedAt.Add(-time.Hour)).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	queries := h.countMessageQueries()
+	client := h.dial(nil)
+	if _, err := client.Select("INBOX", nil).Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if got := sortBy(t, client, imapclient.SortCriterion{Key: imapclient.SortKeyDate}); !reflect.DeepEqual(got, []uint32{3, 1, 2}) {
+		t.Fatalf("date sort = %v", got)
+	}
+	if got := sortBy(t, client, imapclient.SortCriterion{Key: imapclient.SortKeyDate, Reverse: true}); !reflect.DeepEqual(got, []uint32{1, 2, 3}) {
+		t.Fatalf("reverse date sort = %v", got)
+	}
+	queries.Store(0)
+	got, err := client.UIDSort(&imapclient.SortOptions{
+		SearchCriteria: &imap.SearchCriteria{NotFlag: []imap.Flag{imap.FlagSeen}},
+		SortCriteria:   []imapclient.SortCriterion{{Key: imapclient.SortKeyDate}},
+	}).Wait()
+	if err != nil || !reflect.DeepEqual(got, []uint32{3, 1}) || queries.Load() != 1 {
+		t.Fatalf("unseen date sort = %v queries=%d err=%v", got, queries.Load(), err)
 	}
 }
 

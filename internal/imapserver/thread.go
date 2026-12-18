@@ -33,7 +33,11 @@ func (s *session) Thread(kind goimapserver.NumKind, algorithm imap.ThreadAlgorit
 	if algorithm != imap.ThreadOrderedSubject && algorithm != imap.ThreadReferences {
 		return nil, &imap.Error{Type: imap.StatusResponseTypeBad, Text: "Unsupported threading algorithm"}
 	}
-	matches, err := s.matchingMessages(criteria)
+	fields := searchFields{message: []string{message.FieldDate, message.FieldSubject}}
+	if algorithm == imap.ThreadReferences {
+		fields.add(message.FieldRfcMessageID, message.FieldReferenceIds)
+	}
+	matches, err := s.matchingMessages(criteria, fields)
 	if err != nil {
 		return nil, err
 	}

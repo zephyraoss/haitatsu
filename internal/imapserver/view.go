@@ -107,6 +107,9 @@ func (s *session) loadEntries(ctx context.Context, c container) ([]entry, error)
 	items, err := s.client.MailboxMessage.Query().
 		Where(mailboxmessage.FolderIDEQ(c.folder.ID), mailboxmessage.DeletedAtIsNil()).
 		Order(mailboxmessage.ByUID()).
+		Select(mailboxmessage.FieldID, mailboxmessage.FieldUID, mailboxmessage.FieldMessageID,
+			mailboxmessage.FieldRead, mailboxmessage.FieldAnswered, mailboxmessage.FieldFlagged,
+			mailboxmessage.FieldImapDeleted, mailboxmessage.FieldDraft, mailboxmessage.FieldKeywords).
 		All(ctx)
 	if err != nil {
 		return nil, err

@@ -8,6 +8,8 @@ import (
 
 	"github.com/emersion/go-imap/v2"
 	goimapserver "github.com/emersion/go-imap/v2/imapserver"
+
+	"github.com/zephyraoss/haitatsu/internal/database/ent/message"
 )
 
 type sortRecord struct {
@@ -24,23 +26,24 @@ type sortRecord struct {
 }
 
 func newSortRecord(candidate searchCandidate, kind goimapserver.NumKind) sortRecord {
-	sent := candidate.item.CreatedAt
-	if candidate.msg.Date != nil {
-		sent = *candidate.msg.Date
+	record := sortRecord{
+		index:   candidate.index,
+		number:  candidate.number(kind),
+		arrival: candidate.arrival,
+		sent:    candidate.sentDate().UTC(),
 	}
-	subject, replyOrForward := baseSubject(candidate.msg.Subject)
-	return sortRecord{
-		index:          candidate.index,
-		number:         candidate.number(kind),
-		arrival:        candidate.item.CreatedAt,
-		sent:           sent.UTC(),
-		size:           candidate.msg.SizeBytes,
-		subject:        asciiUpper(subject),
-		replyOrForward: replyOrForward,
-		from:           firstMailbox(candidate.msg.FromAddresses),
-		to:             firstMailbox(candidate.msg.ToAddresses),
-		cc:             firstMailbox(candidate.msg.CcAddresses),
+	if msg := candidate.msg; msg != nil {
+		record.size = msg.SizeBytes
+		if msg.Subject != "" {
+			subject, replyOrForward := baseSubject(msg.Subject)
+			record.subject = asciiUpper(subject)
+			record.replyOrForward = replyOrForward
+		}
+		record.from = firstMailbox(msg.FromAddresses)
+		record.to = firstMailbox(msg.ToAddresses)
+		record.cc = firstMailbox(msg.CcAddresses)
 	}
+	return record
 }
 
 func firstMailbox(addresses []string) string {
@@ -55,7 +58,26 @@ func firstMailbox(addresses []string) string {
 }
 
 func (s *session) Sort(kind goimapserver.NumKind, criteria *imap.SearchCriteria, sortCriteria []imap.SortCriterion) ([]uint32, error) {
-	matches, err := s.matchingMessages(criteria)
+	var fields searchFields
+	for _, criterion := range sortCriteria {
+		switch criterion.Key {
+		case imap.SortKeyArrival:
+			fields.arrival = true
+		case imap.SortKeyDate:
+			fields.add(message.FieldDate)
+		case imap.SortKeySize:
+			fields.add(message.FieldSizeBytes)
+		case imap.SortKeySubject:
+			fields.add(message.FieldSubject)
+		case imap.SortKeyFrom:
+			fields.add(message.FieldFromAddresses)
+		case imap.SortKeyTo:
+			fields.add(message.FieldToAddresses)
+		case imap.SortKeyCc:
+			fields.add(message.FieldCcAddresses)
+		}
+	}
+	matches, err := s.matchingMessages(criteria, fields)
 	if err != nil {
 		return nil, err
 	}
