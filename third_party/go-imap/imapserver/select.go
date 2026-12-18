@@ -9,7 +9,19 @@ import (
 
 func (c *Conn) handleSelect(tag string, dec *imapwire.Decoder, readOnly bool) error {
 	var mailbox string
-	if !dec.ExpectSP() || !dec.ExpectMailbox(&mailbox) || !dec.ExpectCRLF() {
+	if !dec.ExpectSP() || !dec.ExpectMailbox(&mailbox) {
+		return dec.Err()
+	}
+	options := imap.SelectOptions{ReadOnly: readOnly}
+	var q *QResyncOptions
+	if dec.SP() {
+		var err error
+		q, err = c.readSelectParams(dec, &options)
+		if err != nil {
+			return err
+		}
+	}
+	if !dec.ExpectCRLF() {
 		return dec.Err()
 	}
 
@@ -32,7 +44,12 @@ func (c *Conn) handleSelect(tag string, dec *imapwire.Decoder, readOnly bool) er
 		}
 	}
 
-	options := imap.SelectOptions{ReadOnly: readOnly}
+	if options.CondStore {
+		if err := c.enableCondStore(); err != nil {
+			return err
+		}
+	}
+	options.CondStore = c.enabled.Has(imap.CapCondStore)
 	data, err := c.session.Select(mailbox, &options)
 	if err != nil {
 		return err
@@ -69,6 +86,22 @@ func (c *Conn) handleSelect(tag string, dec *imapwire.Decoder, readOnly bool) er
 		}
 	}
 
+	if data.HighestModSeq != 0 {
+		code := imap.ResponseCode(fmt.Sprintf("HIGHESTMODSEQ %d", data.HighestModSeq))
+		if err := c.writeStatusResp("", &imap.StatusResponse{Type: imap.StatusResponseTypeOK, Code: code, Text: "Highest mod-sequence"}); err != nil {
+			return err
+		}
+	}
+	if q != nil && q.UIDValidity == data.UIDValidity {
+		session, ok := c.session.(SessionQResync)
+		if !ok {
+			return newClientBugError("QRESYNC is not supported")
+		}
+		if err := session.QResync(&FetchWriter{conn: c}, q); err != nil {
+			_ = c.session.Unselect()
+			return err
+		}
+	}
 	c.state = imap.ConnStateSelected
 	// TODO: forbid write commands in read-only mode
 

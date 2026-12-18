@@ -78,6 +78,7 @@ func (w *Worker) Cleanup(ctx context.Context) error {
 		w.recoverStaleLeases(ctx),
 		w.cleanupAuthLockouts(ctx),
 		w.pruneHistory(ctx),
+		w.mail.PruneExpunges(ctx, time.Now().Add(-historyRetention)),
 		w.updateQueueDepth(ctx),
 	)
 }

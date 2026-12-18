@@ -28,7 +28,7 @@ func (s *session) Move(w *goimapserver.MoveWriter, numSet imap.NumSet, dest stri
 	for _, index := range s.view.selected(numSet) {
 		uids.AddNum(imap.UID(s.view.entries[index].uid))
 	}
-	if err := s.resync(ctx, expungeOnlyWriter{write: w.WriteExpunge}, syncMode{expunge: true, force: true}); err != nil {
+	if err := s.resync(ctx, expungeOnlyWriter{write: w.WriteRemoval}, syncMode{expunge: true, force: true}); err != nil {
 		return err
 	}
 	if target.key == s.view.container.key {
@@ -67,7 +67,7 @@ func (s *session) Move(w *goimapserver.MoveWriter, numSet imap.NumSet, dest stri
 	remaining := make([]entry, 0, len(s.view.entries))
 	for index, item := range s.view.entries {
 		if _, gone := removed[index]; gone {
-			if err := w.WriteExpunge(uint32(len(remaining) + 1)); err != nil {
+			if err := w.WriteRemoval(uint32(len(remaining)+1), imap.UID(item.uid)); err != nil {
 				return err
 			}
 			continue
@@ -75,7 +75,6 @@ func (s *session) Move(w *goimapserver.MoveWriter, numSet imap.NumSet, dest stri
 		remaining = append(remaining, item)
 	}
 	s.view.entries = remaining
-	s.view.drainChanges()
 	return nil
 }
 

@@ -21,6 +21,8 @@ const (
 	FieldFolderID = "folder_id"
 	// FieldUID holds the string denoting the uid field in the database.
 	FieldUID = "uid"
+	// FieldModSeq holds the string denoting the mod_seq field in the database.
+	FieldModSeq = "mod_seq"
 	// FieldOriginalRcpt holds the string denoting the original_rcpt field in the database.
 	FieldOriginalRcpt = "original_rcpt"
 	// FieldBaseRcpt holds the string denoting the base_rcpt field in the database.
@@ -58,6 +60,7 @@ var Columns = []string{
 	FieldMessageID,
 	FieldFolderID,
 	FieldUID,
+	FieldModSeq,
 	FieldOriginalRcpt,
 	FieldBaseRcpt,
 	FieldPlusTag,
@@ -86,6 +89,8 @@ func ValidColumn(column string) bool {
 var (
 	// DefaultUID holds the default value on creation for the "uid" field.
 	DefaultUID uint32
+	// DefaultModSeq holds the default value on creation for the "mod_seq" field.
+	DefaultModSeq int64
 	// DefaultRead holds the default value on creation for the "read" field.
 	DefaultRead bool
 	// DefaultFlagged holds the default value on creation for the "flagged" field.
@@ -132,6 +137,11 @@ func ByFolderID(opts ...sql.OrderTermOption) OrderOption {
 // ByUID orders the results by the uid field.
 func ByUID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUID, opts...).ToFunc()
+}
+
+// ByModSeq orders the results by the mod_seq field.
+func ByModSeq(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldModSeq, opts...).ToFunc()
 }
 
 // ByOriginalRcpt orders the results by the original_rcpt field.

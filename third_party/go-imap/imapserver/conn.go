@@ -212,6 +212,7 @@ func (c *Conn) readCommand(dec *imapwire.Decoder) error {
 
 	// TODO: handle multiple commands concurrently
 	sendOK := true
+	var code imap.ResponseCode
 	var err error
 	switch name {
 	case "NOOP", "CHECK":
@@ -264,11 +265,11 @@ func (c *Conn) readCommand(dec *imapwire.Decoder) error {
 	case "FETCH", "UID FETCH":
 		err = c.handleFetch(dec, numKind)
 	case "EXPUNGE":
-		err = c.handleExpunge(dec)
+		err = c.handleExpunge(dec, &code)
 	case "UID EXPUNGE":
-		err = c.handleUIDExpunge(dec)
+		err = c.handleUIDExpunge(dec, &code)
 	case "STORE", "UID STORE":
-		err = c.handleStore(dec, numKind)
+		err = c.handleStore(dec, numKind, &code)
 	case "COPY", "UID COPY":
 		err = c.handleCopy(tag, dec, numKind)
 		sendOK = false
@@ -321,6 +322,7 @@ func (c *Conn) readCommand(dec *imapwire.Decoder) error {
 		}
 		resp = &imap.StatusResponse{
 			Type: imap.StatusResponseTypeOK,
+			Code: code,
 			Text: fmt.Sprintf("%v completed", name),
 		}
 	}
@@ -481,7 +483,7 @@ func (c *Conn) poll(cmd string) error {
 
 	allowExpunge := true
 	switch cmd {
-	case "FETCH", "STORE", "SEARCH", "SORT", "THREAD":
+	case "FETCH", "STORE", "SEARCH", "UID SEARCH", "SORT", "THREAD":
 		allowExpunge = false
 	}
 
@@ -612,11 +614,18 @@ func (w *UpdateWriter) WriteMailboxFlags(flags []imap.Flag) error {
 
 // WriteMessageFlags writes a FETCH response with FLAGS.
 func (w *UpdateWriter) WriteMessageFlags(seqNum uint32, uid imap.UID, flags []imap.Flag) error {
+	return w.WriteMessageFlagsModSeq(seqNum, uid, flags, 0)
+}
+
+func (w *UpdateWriter) WriteMessageFlagsModSeq(seqNum uint32, uid imap.UID, flags []imap.Flag, modSeq uint64) error {
 	fetchWriter := &FetchWriter{conn: w.conn}
 	respWriter := fetchWriter.CreateMessage(seqNum)
 	if uid != 0 {
 		respWriter.WriteUID(uid)
 	}
 	respWriter.WriteFlags(flags)
+	if modSeq != 0 && w.conn.enabled.Has(imap.CapCondStore) {
+		respWriter.WriteModSeq(modSeq)
+	}
 	return respWriter.Close()
 }

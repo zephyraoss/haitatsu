@@ -75,6 +75,39 @@ func (c *Conn) handleFetch(dec *imapwire.Decoder, numKind NumKind) error {
 		}
 	}
 
+	if dec.SP() {
+		err := dec.ExpectList(func() error {
+			var name string
+			if !dec.ExpectAtom(&name) {
+				return dec.Err()
+			}
+			switch strings.ToUpper(name) {
+			case "CHANGEDSINCE":
+				if options.ChangedSince != 0 {
+					return newClientBugError("Duplicate CHANGEDSINCE")
+				}
+				n, err := readModSeq(dec, false)
+				if err != nil {
+					return err
+				}
+				options.ChangedSince, options.ModSeq = n, true
+			case "VANISHED":
+				if options.Vanished || numKind != NumKindUID || !c.enabled.Has(imap.CapQResync) {
+					return newClientBugError("Invalid VANISHED modifier")
+				}
+				options.Vanished = true
+			default:
+				return newClientBugError("Unknown FETCH modifier")
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if options.ChangedSince == 0 {
+			return newClientBugError("Expected CHANGEDSINCE")
+		}
+	}
 	if !dec.ExpectCRLF() {
 		return dec.Err()
 	}
@@ -87,6 +120,11 @@ func (c *Conn) handleFetch(dec *imapwire.Decoder, numKind NumKind) error {
 		options.UID = true
 	}
 
+	if options.ModSeq {
+		if err := c.enableCondStore(); err != nil {
+			return err
+		}
+	}
 	w := &FetchWriter{conn: c, options: writerOptions}
 	if err := c.session.Fetch(w, numSet, &options); err != nil {
 		return err
@@ -102,6 +140,8 @@ func handleFetchAtt(dec *imapwire.Decoder, attName string, options *imap.FetchOp
 		options.Envelope = true
 	case "FLAGS":
 		options.Flags = true
+	case "MODSEQ":
+		options.ModSeq = true
 	case "INTERNALDATE":
 		options.InternalDate = true
 	case "RFC822.SIZE":
@@ -324,8 +364,9 @@ func maybeReadPartial(dec *imapwire.Decoder) (*imap.SectionPartial, error) {
 
 // FetchWriter writes FETCH responses.
 type FetchWriter struct {
-	conn    *Conn
-	options fetchWriterOptions
+	Modified imap.NumSet
+	conn     *Conn
+	options  fetchWriterOptions
 }
 
 // CreateMessage writes a FETCH response for a message.

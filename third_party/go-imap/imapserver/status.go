@@ -40,6 +40,11 @@ func (c *Conn) handleStatus(dec *imapwire.Decoder) error {
 		return err
 	}
 
+	if options.HighestModSeq {
+		if err := c.enableCondStore(); err != nil {
+			return err
+		}
+	}
 	data, err := c.session.Status(mailbox, &options)
 	if err != nil {
 		return err
@@ -62,6 +67,9 @@ func (c *Conn) writeStatus(data *imap.StatusData, options *imap.StatusOptions) e
 	}
 	if options.UIDValidity {
 		listEnc.Item().Atom("UIDVALIDITY").SP().Number(data.UIDValidity)
+	}
+	if options.HighestModSeq {
+		listEnc.Item().Atom("HIGHESTMODSEQ").SP().ModSeq(data.HighestModSeq)
 	}
 	if options.NumUnseen {
 		listEnc.Item().Atom("UNSEEN").SP().Number(*data.NumUnseen)
@@ -103,6 +111,8 @@ func readStatusItem(dec *imapwire.Decoder, options *imap.StatusOptions) error {
 		options.UIDNext = true
 	case "UIDVALIDITY":
 		options.UIDValidity = true
+	case "HIGHESTMODSEQ":
+		options.HighestModSeq = true
 	case "UNSEEN":
 		options.NumUnseen = true
 	case "DELETED":

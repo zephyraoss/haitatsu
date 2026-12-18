@@ -5,27 +5,35 @@ import (
 	"github.com/emersion/go-imap/v2/internal/imapwire"
 )
 
-func (c *Conn) handleExpunge(dec *imapwire.Decoder) error {
+func (c *Conn) handleExpunge(dec *imapwire.Decoder, code *imap.ResponseCode) error {
 	if !dec.ExpectCRLF() {
 		return dec.Err()
 	}
-	return c.expunge(nil)
+	return c.expunge(nil, code)
 }
 
-func (c *Conn) handleUIDExpunge(dec *imapwire.Decoder) error {
+func (c *Conn) handleUIDExpunge(dec *imapwire.Decoder, code *imap.ResponseCode) error {
 	var uidSet imap.UIDSet
 	if !dec.ExpectSP() || !dec.ExpectUIDSet(&uidSet) || !dec.ExpectCRLF() {
 		return dec.Err()
 	}
-	return c.expunge(&uidSet)
+	return c.expunge(&uidSet, code)
 }
 
-func (c *Conn) expunge(uids *imap.UIDSet) error {
+func (c *Conn) expunge(uids *imap.UIDSet, code *imap.ResponseCode) error {
 	if err := c.checkState(imap.ConnStateSelected); err != nil {
 		return err
 	}
 	w := &ExpungeWriter{conn: c}
-	return c.session.Expunge(w, uids)
+	if err := c.session.Expunge(w, uids); err != nil {
+		return err
+	}
+	if w.expunged && c.enabled.Has(imap.CapQResync) {
+		var err error
+		*code, err = c.highestModSeq()
+		return err
+	}
+	return nil
 }
 
 func (c *Conn) writeExpunge(seqNum uint32) error {
@@ -37,7 +45,8 @@ func (c *Conn) writeExpunge(seqNum uint32) error {
 
 // ExpungeWriter writes EXPUNGE updates.
 type ExpungeWriter struct {
-	conn *Conn
+	expunged bool
+	conn     *Conn
 }
 
 // WriteExpunge notifies the client that the message with the provided sequence

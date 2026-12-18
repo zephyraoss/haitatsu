@@ -113,13 +113,13 @@ func (e *Engine) applyAction(ctx context.Context, msg *ent.Message, rule *ent.Ro
 	case "add_label", "label":
 		return e.addLabel(ctx, item, action)
 	case "mark_read":
-		_, err := e.client.MailboxMessage.UpdateOneID(item.ID).SetRead(true).Save(ctx)
+		_, err := e.store.UpdateFlags(ctx, item, func(f *mailstore.Flags) { f.Seen = true })
 		return err
 	case "mark_unread":
-		_, err := e.client.MailboxMessage.UpdateOneID(item.ID).SetRead(false).Save(ctx)
+		_, err := e.store.UpdateFlags(ctx, item, func(f *mailstore.Flags) { f.Seen = false })
 		return err
 	case "mark_flagged":
-		_, err := e.client.MailboxMessage.UpdateOneID(item.ID).SetFlagged(true).Save(ctx)
+		_, err := e.store.UpdateFlags(ctx, item, func(f *mailstore.Flags) { f.Flagged = true })
 		return err
 	case "junk", "quarantine":
 		return e.moveToFolder(ctx, item, "Junk")

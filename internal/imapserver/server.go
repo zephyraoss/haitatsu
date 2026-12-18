@@ -64,6 +64,8 @@ func New(cfg config.IMAPConfig, tlsConfig *tls.Config, client *ent.Client, blobs
 			imap.CapUIDPlus:         {},
 			imap.CapMove:            {},
 			imap.CapESearch:         {},
+			imap.CapCondStore:       {},
+			imap.CapQResync:         {},
 			imap.CapNamespace:       {},
 			imap.CapUnselect:        {},
 			imap.CapChildren:        {},

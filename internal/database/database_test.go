@@ -8,7 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+
 	"github.com/zephyraoss/haitatsu/internal/config"
+	"github.com/zephyraoss/haitatsu/internal/database/ent"
+	"github.com/zephyraoss/haitatsu/internal/testutil"
 )
 
 func TestSQLiteOpenAndMigrate(t *testing.T) {
@@ -36,8 +41,8 @@ func TestSQLiteOpenAndMigrate(t *testing.T) {
 	if err := client.db.QueryRowContext(ctx, `SELECT count(*) FROM schema_migrations`).Scan(&migrationCount); err != nil {
 		t.Fatal(err)
 	}
-	if migrationCount != 4 {
-		t.Fatalf("migration count = %d, want 4", migrationCount)
+	if migrationCount != 5 {
+		t.Fatalf("migration count = %d, want 5", migrationCount)
 	}
 
 	if bus := NewChangeBus(client.db, client.backend); bus != nil {
@@ -129,6 +134,69 @@ func TestSQLiteUIDBackfillMigration(t *testing.T) {
 	}
 	if folder.UIDValidity != uint32(createdAt.Unix()) || folder.UIDNext != 2 || mailboxMessage.UID != 1 {
 		t.Fatalf("folder = %+v, message uid = %d", folder, mailboxMessage.UID)
+	}
+}
+
+func TestModSeqMigration(t *testing.T) {
+	ctx := context.Background()
+	t.Run("SQLite", func(t *testing.T) {
+		c, err := Open(ctx, config.DatabaseConfig{Driver: "sqlite", DSN: filepath.Join(t.TempDir(), "upgrade.db")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		testModSeqMigration(t, c)
+	})
+	t.Run("Postgres", func(t *testing.T) {
+		db := testutil.NewPostgresDB(t)
+		c := &Client{backend: BackendPostgres, db: db, ent: ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, db)))}
+		testModSeqMigration(t, c)
+	})
+}
+
+func testModSeqMigration(t *testing.T, c *Client) {
+	t.Helper()
+	ctx := context.Background()
+	if err := c.RunMigrations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f := c.ent.Folder.Create().SetName("INBOX").SetMailboxID("box").SetUIDNext(101).SaveX(ctx)
+	l := c.ent.Label.Create().SetName("Work").SetMailboxID("box").SetUIDNext(5).SaveX(ctx)
+	item := c.ent.MailboxMessage.Create().SetMailboxID("box").SetFolderID(f.ID).SetMessageID("message").SetUID(99).SetOriginalRcpt("").SetBaseRcpt("").SaveX(ctx)
+	link := c.ent.MailboxMessageLabel.Create().SetMailboxMessageID(item.ID).SetLabelID(l.ID).SetUID(4).SaveX(ctx)
+	for _, stmt := range []string{
+		"DELETE FROM schema_migrations WHERE id = '0005_imap_mod_sequences'",
+		"DROP INDEX mailboxmessage_folder_id_mod_seq",
+		"DROP INDEX mailboxmessagelabel_label_id_mod_seq",
+		"ALTER TABLE mailbox_messages DROP COLUMN mod_seq",
+		"ALTER TABLE mailbox_message_labels DROP COLUMN mod_seq",
+		"ALTER TABLE folders DROP COLUMN highest_mod_seq",
+		"ALTER TABLE folders DROP COLUMN mod_seq_floor",
+		"ALTER TABLE labels DROP COLUMN highest_mod_seq",
+		"ALTER TABLE labels DROP COLUMN mod_seq_floor",
+		"DROP TABLE expunges",
+	} {
+		if _, err := c.db.ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := c.RunMigrations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f = c.ent.Folder.GetX(ctx, f.ID)
+	l = c.ent.Label.GetX(ctx, l.ID)
+	if f.HighestModSeq != 101 || f.ModSeqFloor != 101 || c.ent.MailboxMessage.GetX(ctx, item.ID).ModSeq != 100 ||
+		l.HighestModSeq != 5 || l.ModSeqFloor != 5 || c.ent.MailboxMessageLabel.GetX(ctx, link.ID).ModSeq != 5 {
+		t.Fatalf("backfill: folder=%+v label=%+v", f, l)
+	}
+	if err := c.ent.Folder.UpdateOne(f).AddHighestModSeq(1).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RunMigrations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if c.ent.Folder.GetX(ctx, f.ID).HighestModSeq != 102 {
+		t.Fatal("migration reset a live counter")
 	}
 }
 

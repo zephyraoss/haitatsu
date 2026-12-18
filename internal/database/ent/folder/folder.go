@@ -23,6 +23,10 @@ const (
 	FieldUIDValidity = "uid_validity"
 	// FieldUIDNext holds the string denoting the uid_next field in the database.
 	FieldUIDNext = "uid_next"
+	// FieldHighestModSeq holds the string denoting the highest_mod_seq field in the database.
+	FieldHighestModSeq = "highest_mod_seq"
+	// FieldModSeqFloor holds the string denoting the mod_seq_floor field in the database.
+	FieldModSeqFloor = "mod_seq_floor"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldUpdatedAt holds the string denoting the updated_at field in the database.
@@ -39,6 +43,8 @@ var Columns = []string{
 	FieldSystem,
 	FieldUIDValidity,
 	FieldUIDNext,
+	FieldHighestModSeq,
+	FieldModSeqFloor,
 	FieldCreatedAt,
 	FieldUpdatedAt,
 }
@@ -60,6 +66,10 @@ var (
 	DefaultUIDValidity uint32
 	// DefaultUIDNext holds the default value on creation for the "uid_next" field.
 	DefaultUIDNext uint32
+	// DefaultHighestModSeq holds the default value on creation for the "highest_mod_seq" field.
+	DefaultHighestModSeq int64
+	// DefaultModSeqFloor holds the default value on creation for the "mod_seq_floor" field.
+	DefaultModSeqFloor int64
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultUpdatedAt holds the default value on creation for the "updated_at" field.
@@ -101,6 +111,16 @@ func ByUIDValidity(opts ...sql.OrderTermOption) OrderOption {
 // ByUIDNext orders the results by the uid_next field.
 func ByUIDNext(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldUIDNext, opts...).ToFunc()
+}
+
+// ByHighestModSeq orders the results by the highest_mod_seq field.
+func ByHighestModSeq(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldHighestModSeq, opts...).ToFunc()
+}
+
+// ByModSeqFloor orders the results by the mod_seq_floor field.
+func ByModSeqFloor(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldModSeqFloor, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

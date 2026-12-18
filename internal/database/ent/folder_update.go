@@ -112,6 +112,48 @@ func (_u *FolderUpdate) AddUIDNext(v int32) *FolderUpdate {
 	return _u
 }
 
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (_u *FolderUpdate) SetHighestModSeq(v int64) *FolderUpdate {
+	_u.mutation.ResetHighestModSeq()
+	_u.mutation.SetHighestModSeq(v)
+	return _u
+}
+
+// SetNillableHighestModSeq sets the "highest_mod_seq" field if the given value is not nil.
+func (_u *FolderUpdate) SetNillableHighestModSeq(v *int64) *FolderUpdate {
+	if v != nil {
+		_u.SetHighestModSeq(*v)
+	}
+	return _u
+}
+
+// AddHighestModSeq adds value to the "highest_mod_seq" field.
+func (_u *FolderUpdate) AddHighestModSeq(v int64) *FolderUpdate {
+	_u.mutation.AddHighestModSeq(v)
+	return _u
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (_u *FolderUpdate) SetModSeqFloor(v int64) *FolderUpdate {
+	_u.mutation.ResetModSeqFloor()
+	_u.mutation.SetModSeqFloor(v)
+	return _u
+}
+
+// SetNillableModSeqFloor sets the "mod_seq_floor" field if the given value is not nil.
+func (_u *FolderUpdate) SetNillableModSeqFloor(v *int64) *FolderUpdate {
+	if v != nil {
+		_u.SetModSeqFloor(*v)
+	}
+	return _u
+}
+
+// AddModSeqFloor adds value to the "mod_seq_floor" field.
+func (_u *FolderUpdate) AddModSeqFloor(v int64) *FolderUpdate {
+	_u.mutation.AddModSeqFloor(v)
+	return _u
+}
+
 // SetUpdatedAt sets the "updated_at" field.
 func (_u *FolderUpdate) SetUpdatedAt(v time.Time) *FolderUpdate {
 	_u.mutation.SetUpdatedAt(v)
@@ -188,6 +230,18 @@ func (_u *FolderUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.AddedUIDNext(); ok {
 		_spec.AddField(folder.FieldUIDNext, field.TypeUint32, value)
+	}
+	if value, ok := _u.mutation.HighestModSeq(); ok {
+		_spec.SetField(folder.FieldHighestModSeq, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedHighestModSeq(); ok {
+		_spec.AddField(folder.FieldHighestModSeq, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.ModSeqFloor(); ok {
+		_spec.SetField(folder.FieldModSeqFloor, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedModSeqFloor(); ok {
+		_spec.AddField(folder.FieldModSeqFloor, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(folder.FieldUpdatedAt, field.TypeTime, value)
@@ -293,6 +347,48 @@ func (_u *FolderUpdateOne) SetNillableUIDNext(v *uint32) *FolderUpdateOne {
 // AddUIDNext adds value to the "uid_next" field.
 func (_u *FolderUpdateOne) AddUIDNext(v int32) *FolderUpdateOne {
 	_u.mutation.AddUIDNext(v)
+	return _u
+}
+
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (_u *FolderUpdateOne) SetHighestModSeq(v int64) *FolderUpdateOne {
+	_u.mutation.ResetHighestModSeq()
+	_u.mutation.SetHighestModSeq(v)
+	return _u
+}
+
+// SetNillableHighestModSeq sets the "highest_mod_seq" field if the given value is not nil.
+func (_u *FolderUpdateOne) SetNillableHighestModSeq(v *int64) *FolderUpdateOne {
+	if v != nil {
+		_u.SetHighestModSeq(*v)
+	}
+	return _u
+}
+
+// AddHighestModSeq adds value to the "highest_mod_seq" field.
+func (_u *FolderUpdateOne) AddHighestModSeq(v int64) *FolderUpdateOne {
+	_u.mutation.AddHighestModSeq(v)
+	return _u
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (_u *FolderUpdateOne) SetModSeqFloor(v int64) *FolderUpdateOne {
+	_u.mutation.ResetModSeqFloor()
+	_u.mutation.SetModSeqFloor(v)
+	return _u
+}
+
+// SetNillableModSeqFloor sets the "mod_seq_floor" field if the given value is not nil.
+func (_u *FolderUpdateOne) SetNillableModSeqFloor(v *int64) *FolderUpdateOne {
+	if v != nil {
+		_u.SetModSeqFloor(*v)
+	}
+	return _u
+}
+
+// AddModSeqFloor adds value to the "mod_seq_floor" field.
+func (_u *FolderUpdateOne) AddModSeqFloor(v int64) *FolderUpdateOne {
+	_u.mutation.AddModSeqFloor(v)
 	return _u
 }
 
@@ -402,6 +498,18 @@ func (_u *FolderUpdateOne) sqlSave(ctx context.Context) (_node *Folder, err erro
 	}
 	if value, ok := _u.mutation.AddedUIDNext(); ok {
 		_spec.AddField(folder.FieldUIDNext, field.TypeUint32, value)
+	}
+	if value, ok := _u.mutation.HighestModSeq(); ok {
+		_spec.SetField(folder.FieldHighestModSeq, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedHighestModSeq(); ok {
+		_spec.AddField(folder.FieldHighestModSeq, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.ModSeqFloor(); ok {
+		_spec.SetField(folder.FieldModSeqFloor, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedModSeqFloor(); ok {
+		_spec.AddField(folder.FieldModSeqFloor, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(folder.FieldUpdatedAt, field.TypeTime, value)

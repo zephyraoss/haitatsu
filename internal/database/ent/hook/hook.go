@@ -93,6 +93,18 @@ func (f ExportJobFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, e
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ExportJobMutation", m)
 }
 
+// The ExpungeFunc type is an adapter to allow the use of ordinary
+// function as Expunge mutator.
+type ExpungeFunc func(context.Context, *ent.ExpungeMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ExpungeFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ExpungeMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ExpungeMutation", m)
+}
+
 // The FolderFunc type is an adapter to allow the use of ordinary
 // function as Folder mutator.
 type FolderFunc func(context.Context, *ent.FolderMutation) (ent.Value, error)

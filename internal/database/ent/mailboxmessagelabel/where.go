@@ -79,6 +79,11 @@ func UID(v uint32) predicate.MailboxMessageLabel {
 	return predicate.MailboxMessageLabel(sql.FieldEQ(FieldUID, v))
 }
 
+// ModSeq applies equality check predicate on the "mod_seq" field. It's identical to ModSeqEQ.
+func ModSeq(v int64) predicate.MailboxMessageLabel {
+	return predicate.MailboxMessageLabel(sql.FieldEQ(FieldModSeq, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.MailboxMessageLabel {
 	return predicate.MailboxMessageLabel(sql.FieldEQ(FieldCreatedAt, v))
@@ -252,6 +257,46 @@ func UIDLT(v uint32) predicate.MailboxMessageLabel {
 // UIDLTE applies the LTE predicate on the "uid" field.
 func UIDLTE(v uint32) predicate.MailboxMessageLabel {
 	return predicate.MailboxMessageLabel(sql.FieldLTE(FieldUID, v))
+}
+
+// ModSeqEQ applies the EQ predicate on the "mod_seq" field.
+func ModSeqEQ(v int64) predicate.MailboxMessageLabel {
+	return predicate.MailboxMessageLabel(sql.FieldEQ(FieldModSeq, v))
+}
+
+// ModSeqNEQ applies the NEQ predicate on the "mod_seq" field.
+func ModSeqNEQ(v int64) predicate.MailboxMessageLabel {
+	return predicate.MailboxMessageLabel(sql.FieldNEQ(FieldModSeq, v))
+}
+
+// ModSeqIn applies the In predicate on the "mod_seq" field.
+func ModSeqIn(vs ...int64) predicate.MailboxMessageLabel {
+	return predicate.MailboxMessageLabel(sql.FieldIn(FieldModSeq, vs...))
+}
+
+// ModSeqNotIn applies the NotIn predicate on the "mod_seq" field.
+func ModSeqNotIn(vs ...int64) predicate.MailboxMessageLabel {
+	return predicate.MailboxMessageLabel(sql.FieldNotIn(FieldModSeq, vs...))
+}
+
+// ModSeqGT applies the GT predicate on the "mod_seq" field.
+func ModSeqGT(v int64) predicate.MailboxMessageLabel {
+	return predicate.MailboxMessageLabel(sql.FieldGT(FieldModSeq, v))
+}
+
+// ModSeqGTE applies the GTE predicate on the "mod_seq" field.
+func ModSeqGTE(v int64) predicate.MailboxMessageLabel {
+	return predicate.MailboxMessageLabel(sql.FieldGTE(FieldModSeq, v))
+}
+
+// ModSeqLT applies the LT predicate on the "mod_seq" field.
+func ModSeqLT(v int64) predicate.MailboxMessageLabel {
+	return predicate.MailboxMessageLabel(sql.FieldLT(FieldModSeq, v))
+}
+
+// ModSeqLTE applies the LTE predicate on the "mod_seq" field.
+func ModSeqLTE(v int64) predicate.MailboxMessageLabel {
+	return predicate.MailboxMessageLabel(sql.FieldLTE(FieldModSeq, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

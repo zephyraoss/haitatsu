@@ -19,6 +19,11 @@ func (c *Conn) handleList(dec *imapwire.Decoder) error {
 		return err
 	}
 
+	if options.ReturnStatus != nil && options.ReturnStatus.HighestModSeq {
+		if err := c.enableCondStore(); err != nil {
+			return err
+		}
+	}
 	w := &ListWriter{
 		conn:    c,
 		options: options,

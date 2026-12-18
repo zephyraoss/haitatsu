@@ -64,6 +64,65 @@ func TestAttachAllocatesMonotonicUIDs(t *testing.T) {
 	}
 }
 
+func TestConcurrentFlagModSeq(t *testing.T) {
+	t.Run("SQLite", func(t *testing.T) {
+		client, _ := testutil.NewClient(t)
+		testConcurrentFlagModSeq(t, client)
+	})
+	t.Run("Postgres", func(t *testing.T) { testConcurrentFlagModSeq(t, testutil.NewPostgresClient(t)) })
+}
+
+func testConcurrentFlagModSeq(t *testing.T, client *ent.Client) {
+	ctx := context.Background()
+	store := testutil.NewMailStore(t, client)
+	box := testutil.SeedMailbox(t, store, "versions@example.com")
+	inbox, err := store.FolderByName(ctx, box.ID, "INBOX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := store.Attach(ctx, mailstore.Attach{MailboxID: box.ID, FolderID: inbox.ID, MessageID: seedMessage(t, client, 1).ID, SizeBytes: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	label, err := store.CreateLabel(ctx, box.ID, "Work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := store.AddLabel(ctx, item, label.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const writers = 16
+	seqs := make(chan int64, writers)
+	var wg sync.WaitGroup
+	for range writers {
+		wg.Go(func() {
+			got, err := store.UpdateFlags(ctx, item, func(f *mailstore.Flags) { f.Seen = !f.Seen })
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			seqs <- got.ModSeq
+		})
+	}
+	wg.Wait()
+	close(seqs)
+	seen := map[int64]bool{}
+	for n := range seqs {
+		if n <= item.ModSeq || seen[n] {
+			t.Fatalf("duplicate or stale modseq %d", n)
+		}
+		seen[n] = true
+	}
+	current := client.MailboxMessage.GetX(ctx, item.ID)
+	if len(seen) != writers || current.Read || current.ModSeq != item.ModSeq+writers || client.Folder.GetX(ctx, inbox.ID).HighestModSeq != current.ModSeq {
+		t.Fatalf("folder versions=%v current=%+v", seen, current)
+	}
+	if got := client.MailboxMessageLabel.GetX(ctx, link.ID); got.ModSeq != link.ModSeq+writers || client.Label.GetX(ctx, label.ID).HighestModSeq != got.ModSeq {
+		t.Fatalf("label version=%d", got.ModSeq)
+	}
+}
+
 func TestQuotaAccountingRoundTrips(t *testing.T) {
 	ctx := context.Background()
 	client, _ := testutil.NewClient(t)

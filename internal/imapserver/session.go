@@ -123,13 +123,14 @@ func (s *session) Select(mailboxName string, options *imap.SelectOptions) (*imap
 	if err != nil {
 		return nil, err
 	}
-	entries, err := s.loadEntries(ctx, c)
+	changes, cancel := s.store.Notifier().Subscribe(c.key)
+	entries, err := s.loadEntries(ctx, c, 0)
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	s.closeView()
-	changes, cancel := s.store.Notifier().Subscribe(c.key)
-	s.view = &view{container: c, entries: entries, lastSync: time.Now(), changes: changes, cancel: cancel}
+	s.view = &view{container: c, entries: entries, lastSync: time.Now(), changes: changes, cancel: cancel, pendingFlags: make(map[uint32]bool)}
 	s.readOnly = options != nil && options.ReadOnly
 	var firstUnseen uint32
 	for index, item := range entries {
@@ -145,6 +146,7 @@ func (s *session) Select(mailboxName string, options *imap.SelectOptions) (*imap
 		FirstUnseenSeqNum: firstUnseen,
 		UIDNext:           imap.UID(c.uidNext),
 		UIDValidity:       c.uidValidity,
+		HighestModSeq:     c.highest(),
 	}, nil
 }
 
@@ -339,7 +341,7 @@ func (s *session) Status(mailboxName string, options *imap.StatusOptions) (*imap
 	if err != nil {
 		return nil, err
 	}
-	data := &imap.StatusData{Mailbox: mailboxName, UIDNext: imap.UID(c.uidNext), UIDValidity: c.uidValidity}
+	data := &imap.StatusData{Mailbox: mailboxName, UIDNext: imap.UID(c.uidNext), UIDValidity: c.uidValidity, HighestModSeq: c.highest()}
 	if options == nil {
 		return data, nil
 	}
@@ -453,7 +455,13 @@ func (s *session) Poll(w *goimapserver.UpdateWriter, allowExpunge bool) error {
 	if s.view == nil {
 		return nil
 	}
-	return s.resync(context.Background(), w, syncMode{expunge: allowExpunge, exists: true})
+	if err := s.resync(context.Background(), w, syncMode{expunge: allowExpunge, exists: true}); err != nil {
+		return err
+	}
+	if s.view.pendingGoneSince != 0 {
+		return w.WriteHighestModSeq(s.view.pendingGoneSince)
+	}
+	return nil
 }
 
 func (s *session) Idle(w *goimapserver.UpdateWriter, stop <-chan struct{}) error {
@@ -493,7 +501,7 @@ func (s *session) Expunge(w *goimapserver.ExpungeWriter, uids *imap.UIDSet) erro
 		return errReadOnly
 	}
 	ctx := context.Background()
-	if err := s.resync(ctx, expungeOnlyWriter{write: w.WriteExpunge}, syncMode{expunge: true, force: true}); err != nil {
+	if err := s.resync(ctx, expungeOnlyWriter{write: w.WriteRemoval}, syncMode{expunge: true, force: true}); err != nil {
 		return err
 	}
 	remaining := make([]entry, 0, len(s.view.entries))
@@ -505,12 +513,11 @@ func (s *session) Expunge(w *goimapserver.ExpungeWriter, uids *imap.UIDSet) erro
 		if err := s.expungeEntry(ctx, item); err != nil {
 			return err
 		}
-		if err := w.WriteExpunge(uint32(len(remaining) + 1)); err != nil {
+		if err := w.WriteRemoval(uint32(len(remaining)+1), imap.UID(item.uid)); err != nil {
 			return err
 		}
 	}
 	s.view.entries = remaining
-	s.view.drainChanges()
 	return nil
 }
 
@@ -533,7 +540,7 @@ func (s *session) expungeEntry(ctx context.Context, item entry) error {
 	return err
 }
 
-func (s *session) Store(w *goimapserver.FetchWriter, numSet imap.NumSet, flags *imap.StoreFlags, _ *imap.StoreOptions) error {
+func (s *session) Store(w *goimapserver.FetchWriter, numSet imap.NumSet, flags *imap.StoreFlags, options *imap.StoreOptions) error {
 	if s.view == nil {
 		return errNotSelected
 	}
@@ -545,73 +552,85 @@ func (s *session) Store(w *goimapserver.FetchWriter, numSet imap.NumSet, flags *
 		return err
 	}
 	selected := s.view.selected(numSet)
-	itemsByID, err := s.loadMailboxMessages(ctx, selected)
+	var since *uint64
+	if options != nil && options.UnchangedSinceSet {
+		since = &options.UnchangedSince
+	}
+	results, err := s.changeFlags(ctx, selected, since, func(next *mailstore.Flags) {
+		if flags.Op == imap.StoreFlagsSet {
+			*next = mailstore.ParseFlags(storeFlagStrings(flags.Flags))
+		} else {
+			for _, flag := range flags.Flags {
+				next.Set(string(flag), flags.Op == imap.StoreFlagsAdd)
+			}
+		}
+	})
 	if err != nil {
 		return err
 	}
-	type flagGroup struct {
-		flags mailstore.Flags
-		items []*ent.MailboxMessage
-	}
-	groups := map[string]*flagGroup{}
-	order := []string{}
-	nextFlags := make(map[int]mailstore.Flags, len(selected))
+	condStore := s.conn.EnabledCaps().Has(imap.CapCondStore)
+	_, uidStore := numSet.(imap.UIDSet)
+	var modified imap.SeqSet
+	var modifiedUIDs imap.UIDSet
 	for _, index := range selected {
 		item := s.view.entries[index]
-		if item.gone {
+		result, ok := results[item.itemID]
+		if !ok || item.gone {
 			continue
 		}
-		mm, ok := itemsByID[item.itemID]
-		if !ok {
-			continue
-		}
-		next := mailstore.FlagsOf(mm)
-		switch flags.Op {
-		case imap.StoreFlagsSet:
-			next = mailstore.ParseFlags(storeFlagStrings(flags.Flags))
-		case imap.StoreFlagsAdd:
-			for _, flag := range flags.Flags {
-				next.Set(string(flag), true)
+		if result.Conflict {
+			if uidStore {
+				modifiedUIDs.AddNum(imap.UID(item.uid))
+			} else {
+				modified.AddNum(uint32(index + 1))
 			}
-		case imap.StoreFlagsDel:
-			for _, flag := range flags.Flags {
-				next.Set(string(flag), false)
-			}
-		}
-		nextFlags[index] = next
-		key := strings.Join(next.List(), "\x00")
-		group, ok := groups[key]
-		if !ok {
-			group = &flagGroup{flags: next}
-			groups[key] = group
-			order = append(order, key)
-		}
-		group.items = append(group.items, mm)
-	}
-	for _, key := range order {
-		group := groups[key]
-		if err := s.store.SetFlagsMany(ctx, group.items, group.flags); err != nil {
-			return err
-		}
-	}
-	for _, index := range selected {
-		next, ok := nextFlags[index]
-		if !ok {
 			continue
 		}
-		item := s.view.entries[index]
-		s.view.entries[index].flags = next
-		if !flags.Silent {
+		if !flags.Silent || condStore {
 			writer := w.CreateMessage(uint32(index + 1))
-			writer.WriteFlags(imapFlags(next))
 			writer.WriteUID(imap.UID(item.uid))
+			if !flags.Silent {
+				writer.WriteFlags(imapFlags(item.flags))
+			}
+			if condStore {
+				writer.WriteModSeq(item.modSeq)
+			}
 			if err := writer.Close(); err != nil {
 				return err
 			}
 		}
 	}
-	s.view.drainChanges()
+	if uidStore {
+		w.Modified = modifiedUIDs
+	} else {
+		w.Modified = modified
+	}
 	return nil
+}
+
+func (s *session) changeFlags(ctx context.Context, indexes []int, since *uint64, change func(*mailstore.Flags)) (map[string]mailstore.FlagResult, error) {
+	condition := mailstore.FlagCondition{Container: s.view.container.key, UIDs: make(map[string]uint32, len(indexes)), UnchangedSince: since}
+	ids := make([]string, 0, len(indexes))
+	for _, i := range indexes {
+		item := s.view.entries[i]
+		if !item.gone {
+			condition.UIDs[item.itemID] = item.uid
+			ids = append(ids, item.itemID)
+		}
+	}
+	results, err := s.store.ChangeMessageFlags(ctx, s.mailboxID, ids, condition, change)
+	if err != nil {
+		return nil, err
+	}
+	for _, i := range indexes {
+		item := &s.view.entries[i]
+		if result, ok := results[item.itemID]; ok && !item.gone && !result.Conflict {
+			item.flags = mailstore.FlagsOf(result.Item)
+			item.modSeq = uint64(result.ModSeq)
+			delete(s.view.pendingFlags, item.uid)
+		}
+	}
+	return results, nil
 }
 
 var errNotSelected = &imap.Error{Type: imap.StatusResponseTypeBad, Text: "No mailbox selected"}

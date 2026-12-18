@@ -18,6 +18,7 @@ import (
 	"github.com/zephyraoss/haitatsu/internal/database/ent/dkimkey"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/eventlog"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/exportjob"
+	"github.com/zephyraoss/haitatsu/internal/database/ent/expunge"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/folder"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/importjob"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/label"
@@ -51,6 +52,7 @@ const (
 	TypeDKIMKey             = "DKIMKey"
 	TypeEventLog            = "EventLog"
 	TypeExportJob           = "ExportJob"
+	TypeExpunge             = "Expunge"
 	TypeFolder              = "Folder"
 	TypeImportJob           = "ImportJob"
 	TypeLabel               = "Label"
@@ -5722,25 +5724,592 @@ func (m *ExportJobMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown ExportJob edge %s", name)
 }
 
+// ExpungeMutation represents an operation that mutates the Expunge nodes in the graph.
+type ExpungeMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *string
+	container     *string
+	uid           *uint32
+	adduid        *int32
+	mod_seq       *int64
+	addmod_seq    *int64
+	created_at    *time.Time
+	clearedFields map[string]struct{}
+	done          bool
+	oldValue      func(context.Context) (*Expunge, error)
+	predicates    []predicate.Expunge
+}
+
+var _ ent.Mutation = (*ExpungeMutation)(nil)
+
+// expungeOption allows management of the mutation configuration using functional options.
+type expungeOption func(*ExpungeMutation)
+
+// newExpungeMutation creates new mutation for the Expunge entity.
+func newExpungeMutation(c config, op Op, opts ...expungeOption) *ExpungeMutation {
+	m := &ExpungeMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeExpunge,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withExpungeID sets the ID field of the mutation.
+func withExpungeID(id string) expungeOption {
+	return func(m *ExpungeMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *Expunge
+		)
+		m.oldValue = func(ctx context.Context) (*Expunge, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().Expunge.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withExpunge sets the old Expunge of the mutation.
+func withExpunge(node *Expunge) expungeOption {
+	return func(m *ExpungeMutation) {
+		m.oldValue = func(context.Context) (*Expunge, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ExpungeMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ExpungeMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of Expunge entities.
+func (m *ExpungeMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ExpungeMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ExpungeMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().Expunge.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetContainer sets the "container" field.
+func (m *ExpungeMutation) SetContainer(s string) {
+	m.container = &s
+}
+
+// Container returns the value of the "container" field in the mutation.
+func (m *ExpungeMutation) Container() (r string, exists bool) {
+	v := m.container
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldContainer returns the old "container" field's value of the Expunge entity.
+// If the Expunge object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExpungeMutation) OldContainer(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldContainer is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldContainer requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldContainer: %w", err)
+	}
+	return oldValue.Container, nil
+}
+
+// ResetContainer resets all changes to the "container" field.
+func (m *ExpungeMutation) ResetContainer() {
+	m.container = nil
+}
+
+// SetUID sets the "uid" field.
+func (m *ExpungeMutation) SetUID(u uint32) {
+	m.uid = &u
+	m.adduid = nil
+}
+
+// UID returns the value of the "uid" field in the mutation.
+func (m *ExpungeMutation) UID() (r uint32, exists bool) {
+	v := m.uid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUID returns the old "uid" field's value of the Expunge entity.
+// If the Expunge object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExpungeMutation) OldUID(ctx context.Context) (v uint32, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUID: %w", err)
+	}
+	return oldValue.UID, nil
+}
+
+// AddUID adds u to the "uid" field.
+func (m *ExpungeMutation) AddUID(u int32) {
+	if m.adduid != nil {
+		*m.adduid += u
+	} else {
+		m.adduid = &u
+	}
+}
+
+// AddedUID returns the value that was added to the "uid" field in this mutation.
+func (m *ExpungeMutation) AddedUID() (r int32, exists bool) {
+	v := m.adduid
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetUID resets all changes to the "uid" field.
+func (m *ExpungeMutation) ResetUID() {
+	m.uid = nil
+	m.adduid = nil
+}
+
+// SetModSeq sets the "mod_seq" field.
+func (m *ExpungeMutation) SetModSeq(i int64) {
+	m.mod_seq = &i
+	m.addmod_seq = nil
+}
+
+// ModSeq returns the value of the "mod_seq" field in the mutation.
+func (m *ExpungeMutation) ModSeq() (r int64, exists bool) {
+	v := m.mod_seq
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModSeq returns the old "mod_seq" field's value of the Expunge entity.
+// If the Expunge object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExpungeMutation) OldModSeq(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModSeq is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModSeq requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModSeq: %w", err)
+	}
+	return oldValue.ModSeq, nil
+}
+
+// AddModSeq adds i to the "mod_seq" field.
+func (m *ExpungeMutation) AddModSeq(i int64) {
+	if m.addmod_seq != nil {
+		*m.addmod_seq += i
+	} else {
+		m.addmod_seq = &i
+	}
+}
+
+// AddedModSeq returns the value that was added to the "mod_seq" field in this mutation.
+func (m *ExpungeMutation) AddedModSeq() (r int64, exists bool) {
+	v := m.addmod_seq
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetModSeq resets all changes to the "mod_seq" field.
+func (m *ExpungeMutation) ResetModSeq() {
+	m.mod_seq = nil
+	m.addmod_seq = nil
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *ExpungeMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *ExpungeMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the Expunge entity.
+// If the Expunge object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExpungeMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *ExpungeMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// Where appends a list predicates to the ExpungeMutation builder.
+func (m *ExpungeMutation) Where(ps ...predicate.Expunge) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ExpungeMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ExpungeMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.Expunge, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ExpungeMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ExpungeMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (Expunge).
+func (m *ExpungeMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ExpungeMutation) Fields() []string {
+	fields := make([]string, 0, 4)
+	if m.container != nil {
+		fields = append(fields, expunge.FieldContainer)
+	}
+	if m.uid != nil {
+		fields = append(fields, expunge.FieldUID)
+	}
+	if m.mod_seq != nil {
+		fields = append(fields, expunge.FieldModSeq)
+	}
+	if m.created_at != nil {
+		fields = append(fields, expunge.FieldCreatedAt)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ExpungeMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case expunge.FieldContainer:
+		return m.Container()
+	case expunge.FieldUID:
+		return m.UID()
+	case expunge.FieldModSeq:
+		return m.ModSeq()
+	case expunge.FieldCreatedAt:
+		return m.CreatedAt()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ExpungeMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case expunge.FieldContainer:
+		return m.OldContainer(ctx)
+	case expunge.FieldUID:
+		return m.OldUID(ctx)
+	case expunge.FieldModSeq:
+		return m.OldModSeq(ctx)
+	case expunge.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	}
+	return nil, fmt.Errorf("unknown Expunge field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ExpungeMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case expunge.FieldContainer:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetContainer(v)
+		return nil
+	case expunge.FieldUID:
+		v, ok := value.(uint32)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUID(v)
+		return nil
+	case expunge.FieldModSeq:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModSeq(v)
+		return nil
+	case expunge.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	}
+	return fmt.Errorf("unknown Expunge field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ExpungeMutation) AddedFields() []string {
+	var fields []string
+	if m.adduid != nil {
+		fields = append(fields, expunge.FieldUID)
+	}
+	if m.addmod_seq != nil {
+		fields = append(fields, expunge.FieldModSeq)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ExpungeMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case expunge.FieldUID:
+		return m.AddedUID()
+	case expunge.FieldModSeq:
+		return m.AddedModSeq()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ExpungeMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case expunge.FieldUID:
+		v, ok := value.(int32)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddUID(v)
+		return nil
+	case expunge.FieldModSeq:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddModSeq(v)
+		return nil
+	}
+	return fmt.Errorf("unknown Expunge numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ExpungeMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ExpungeMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ExpungeMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown Expunge nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ExpungeMutation) ResetField(name string) error {
+	switch name {
+	case expunge.FieldContainer:
+		m.ResetContainer()
+		return nil
+	case expunge.FieldUID:
+		m.ResetUID()
+		return nil
+	case expunge.FieldModSeq:
+		m.ResetModSeq()
+		return nil
+	case expunge.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	}
+	return fmt.Errorf("unknown Expunge field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ExpungeMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ExpungeMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ExpungeMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ExpungeMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ExpungeMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ExpungeMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ExpungeMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown Expunge unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ExpungeMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown Expunge edge %s", name)
+}
+
 // FolderMutation represents an operation that mutates the Folder nodes in the graph.
 type FolderMutation struct {
 	config
-	op              Op
-	typ             string
-	id              *string
-	mailbox_id      *string
-	name            *string
-	system          *bool
-	uid_validity    *uint32
-	adduid_validity *int32
-	uid_next        *uint32
-	adduid_next     *int32
-	created_at      *time.Time
-	updated_at      *time.Time
-	clearedFields   map[string]struct{}
-	done            bool
-	oldValue        func(context.Context) (*Folder, error)
-	predicates      []predicate.Folder
+	op                 Op
+	typ                string
+	id                 *string
+	mailbox_id         *string
+	name               *string
+	system             *bool
+	uid_validity       *uint32
+	adduid_validity    *int32
+	uid_next           *uint32
+	adduid_next        *int32
+	highest_mod_seq    *int64
+	addhighest_mod_seq *int64
+	mod_seq_floor      *int64
+	addmod_seq_floor   *int64
+	created_at         *time.Time
+	updated_at         *time.Time
+	clearedFields      map[string]struct{}
+	done               bool
+	oldValue           func(context.Context) (*Folder, error)
+	predicates         []predicate.Folder
 }
 
 var _ ent.Mutation = (*FolderMutation)(nil)
@@ -6067,6 +6636,118 @@ func (m *FolderMutation) ResetUIDNext() {
 	m.adduid_next = nil
 }
 
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (m *FolderMutation) SetHighestModSeq(i int64) {
+	m.highest_mod_seq = &i
+	m.addhighest_mod_seq = nil
+}
+
+// HighestModSeq returns the value of the "highest_mod_seq" field in the mutation.
+func (m *FolderMutation) HighestModSeq() (r int64, exists bool) {
+	v := m.highest_mod_seq
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldHighestModSeq returns the old "highest_mod_seq" field's value of the Folder entity.
+// If the Folder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FolderMutation) OldHighestModSeq(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldHighestModSeq is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldHighestModSeq requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldHighestModSeq: %w", err)
+	}
+	return oldValue.HighestModSeq, nil
+}
+
+// AddHighestModSeq adds i to the "highest_mod_seq" field.
+func (m *FolderMutation) AddHighestModSeq(i int64) {
+	if m.addhighest_mod_seq != nil {
+		*m.addhighest_mod_seq += i
+	} else {
+		m.addhighest_mod_seq = &i
+	}
+}
+
+// AddedHighestModSeq returns the value that was added to the "highest_mod_seq" field in this mutation.
+func (m *FolderMutation) AddedHighestModSeq() (r int64, exists bool) {
+	v := m.addhighest_mod_seq
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetHighestModSeq resets all changes to the "highest_mod_seq" field.
+func (m *FolderMutation) ResetHighestModSeq() {
+	m.highest_mod_seq = nil
+	m.addhighest_mod_seq = nil
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (m *FolderMutation) SetModSeqFloor(i int64) {
+	m.mod_seq_floor = &i
+	m.addmod_seq_floor = nil
+}
+
+// ModSeqFloor returns the value of the "mod_seq_floor" field in the mutation.
+func (m *FolderMutation) ModSeqFloor() (r int64, exists bool) {
+	v := m.mod_seq_floor
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModSeqFloor returns the old "mod_seq_floor" field's value of the Folder entity.
+// If the Folder object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FolderMutation) OldModSeqFloor(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModSeqFloor is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModSeqFloor requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModSeqFloor: %w", err)
+	}
+	return oldValue.ModSeqFloor, nil
+}
+
+// AddModSeqFloor adds i to the "mod_seq_floor" field.
+func (m *FolderMutation) AddModSeqFloor(i int64) {
+	if m.addmod_seq_floor != nil {
+		*m.addmod_seq_floor += i
+	} else {
+		m.addmod_seq_floor = &i
+	}
+}
+
+// AddedModSeqFloor returns the value that was added to the "mod_seq_floor" field in this mutation.
+func (m *FolderMutation) AddedModSeqFloor() (r int64, exists bool) {
+	v := m.addmod_seq_floor
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetModSeqFloor resets all changes to the "mod_seq_floor" field.
+func (m *FolderMutation) ResetModSeqFloor() {
+	m.mod_seq_floor = nil
+	m.addmod_seq_floor = nil
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *FolderMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -6173,7 +6854,7 @@ func (m *FolderMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *FolderMutation) Fields() []string {
-	fields := make([]string, 0, 7)
+	fields := make([]string, 0, 9)
 	if m.mailbox_id != nil {
 		fields = append(fields, folder.FieldMailboxID)
 	}
@@ -6188,6 +6869,12 @@ func (m *FolderMutation) Fields() []string {
 	}
 	if m.uid_next != nil {
 		fields = append(fields, folder.FieldUIDNext)
+	}
+	if m.highest_mod_seq != nil {
+		fields = append(fields, folder.FieldHighestModSeq)
+	}
+	if m.mod_seq_floor != nil {
+		fields = append(fields, folder.FieldModSeqFloor)
 	}
 	if m.created_at != nil {
 		fields = append(fields, folder.FieldCreatedAt)
@@ -6213,6 +6900,10 @@ func (m *FolderMutation) Field(name string) (ent.Value, bool) {
 		return m.UIDValidity()
 	case folder.FieldUIDNext:
 		return m.UIDNext()
+	case folder.FieldHighestModSeq:
+		return m.HighestModSeq()
+	case folder.FieldModSeqFloor:
+		return m.ModSeqFloor()
 	case folder.FieldCreatedAt:
 		return m.CreatedAt()
 	case folder.FieldUpdatedAt:
@@ -6236,6 +6927,10 @@ func (m *FolderMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldUIDValidity(ctx)
 	case folder.FieldUIDNext:
 		return m.OldUIDNext(ctx)
+	case folder.FieldHighestModSeq:
+		return m.OldHighestModSeq(ctx)
+	case folder.FieldModSeqFloor:
+		return m.OldModSeqFloor(ctx)
 	case folder.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case folder.FieldUpdatedAt:
@@ -6284,6 +6979,20 @@ func (m *FolderMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetUIDNext(v)
 		return nil
+	case folder.FieldHighestModSeq:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetHighestModSeq(v)
+		return nil
+	case folder.FieldModSeqFloor:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModSeqFloor(v)
+		return nil
 	case folder.FieldCreatedAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -6312,6 +7021,12 @@ func (m *FolderMutation) AddedFields() []string {
 	if m.adduid_next != nil {
 		fields = append(fields, folder.FieldUIDNext)
 	}
+	if m.addhighest_mod_seq != nil {
+		fields = append(fields, folder.FieldHighestModSeq)
+	}
+	if m.addmod_seq_floor != nil {
+		fields = append(fields, folder.FieldModSeqFloor)
+	}
 	return fields
 }
 
@@ -6324,6 +7039,10 @@ func (m *FolderMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedUIDValidity()
 	case folder.FieldUIDNext:
 		return m.AddedUIDNext()
+	case folder.FieldHighestModSeq:
+		return m.AddedHighestModSeq()
+	case folder.FieldModSeqFloor:
+		return m.AddedModSeqFloor()
 	}
 	return nil, false
 }
@@ -6346,6 +7065,20 @@ func (m *FolderMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddUIDNext(v)
+		return nil
+	case folder.FieldHighestModSeq:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddHighestModSeq(v)
+		return nil
+	case folder.FieldModSeqFloor:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddModSeqFloor(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Folder numeric field %s", name)
@@ -6388,6 +7121,12 @@ func (m *FolderMutation) ResetField(name string) error {
 		return nil
 	case folder.FieldUIDNext:
 		m.ResetUIDNext()
+		return nil
+	case folder.FieldHighestModSeq:
+		m.ResetHighestModSeq()
+		return nil
+	case folder.FieldModSeqFloor:
+		m.ResetModSeqFloor()
 		return nil
 	case folder.FieldCreatedAt:
 		m.ResetCreatedAt()
@@ -7364,21 +8103,25 @@ func (m *ImportJobMutation) ResetEdge(name string) error {
 // LabelMutation represents an operation that mutates the Label nodes in the graph.
 type LabelMutation struct {
 	config
-	op              Op
-	typ             string
-	id              *string
-	mailbox_id      *string
-	name            *string
-	uid_validity    *uint32
-	adduid_validity *int32
-	uid_next        *uint32
-	adduid_next     *int32
-	created_at      *time.Time
-	updated_at      *time.Time
-	clearedFields   map[string]struct{}
-	done            bool
-	oldValue        func(context.Context) (*Label, error)
-	predicates      []predicate.Label
+	op                 Op
+	typ                string
+	id                 *string
+	mailbox_id         *string
+	name               *string
+	uid_validity       *uint32
+	adduid_validity    *int32
+	uid_next           *uint32
+	adduid_next        *int32
+	highest_mod_seq    *int64
+	addhighest_mod_seq *int64
+	mod_seq_floor      *int64
+	addmod_seq_floor   *int64
+	created_at         *time.Time
+	updated_at         *time.Time
+	clearedFields      map[string]struct{}
+	done               bool
+	oldValue           func(context.Context) (*Label, error)
+	predicates         []predicate.Label
 }
 
 var _ ent.Mutation = (*LabelMutation)(nil)
@@ -7669,6 +8412,118 @@ func (m *LabelMutation) ResetUIDNext() {
 	m.adduid_next = nil
 }
 
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (m *LabelMutation) SetHighestModSeq(i int64) {
+	m.highest_mod_seq = &i
+	m.addhighest_mod_seq = nil
+}
+
+// HighestModSeq returns the value of the "highest_mod_seq" field in the mutation.
+func (m *LabelMutation) HighestModSeq() (r int64, exists bool) {
+	v := m.highest_mod_seq
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldHighestModSeq returns the old "highest_mod_seq" field's value of the Label entity.
+// If the Label object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *LabelMutation) OldHighestModSeq(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldHighestModSeq is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldHighestModSeq requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldHighestModSeq: %w", err)
+	}
+	return oldValue.HighestModSeq, nil
+}
+
+// AddHighestModSeq adds i to the "highest_mod_seq" field.
+func (m *LabelMutation) AddHighestModSeq(i int64) {
+	if m.addhighest_mod_seq != nil {
+		*m.addhighest_mod_seq += i
+	} else {
+		m.addhighest_mod_seq = &i
+	}
+}
+
+// AddedHighestModSeq returns the value that was added to the "highest_mod_seq" field in this mutation.
+func (m *LabelMutation) AddedHighestModSeq() (r int64, exists bool) {
+	v := m.addhighest_mod_seq
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetHighestModSeq resets all changes to the "highest_mod_seq" field.
+func (m *LabelMutation) ResetHighestModSeq() {
+	m.highest_mod_seq = nil
+	m.addhighest_mod_seq = nil
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (m *LabelMutation) SetModSeqFloor(i int64) {
+	m.mod_seq_floor = &i
+	m.addmod_seq_floor = nil
+}
+
+// ModSeqFloor returns the value of the "mod_seq_floor" field in the mutation.
+func (m *LabelMutation) ModSeqFloor() (r int64, exists bool) {
+	v := m.mod_seq_floor
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModSeqFloor returns the old "mod_seq_floor" field's value of the Label entity.
+// If the Label object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *LabelMutation) OldModSeqFloor(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModSeqFloor is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModSeqFloor requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModSeqFloor: %w", err)
+	}
+	return oldValue.ModSeqFloor, nil
+}
+
+// AddModSeqFloor adds i to the "mod_seq_floor" field.
+func (m *LabelMutation) AddModSeqFloor(i int64) {
+	if m.addmod_seq_floor != nil {
+		*m.addmod_seq_floor += i
+	} else {
+		m.addmod_seq_floor = &i
+	}
+}
+
+// AddedModSeqFloor returns the value that was added to the "mod_seq_floor" field in this mutation.
+func (m *LabelMutation) AddedModSeqFloor() (r int64, exists bool) {
+	v := m.addmod_seq_floor
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetModSeqFloor resets all changes to the "mod_seq_floor" field.
+func (m *LabelMutation) ResetModSeqFloor() {
+	m.mod_seq_floor = nil
+	m.addmod_seq_floor = nil
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *LabelMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -7775,7 +8630,7 @@ func (m *LabelMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *LabelMutation) Fields() []string {
-	fields := make([]string, 0, 6)
+	fields := make([]string, 0, 8)
 	if m.mailbox_id != nil {
 		fields = append(fields, label.FieldMailboxID)
 	}
@@ -7787,6 +8642,12 @@ func (m *LabelMutation) Fields() []string {
 	}
 	if m.uid_next != nil {
 		fields = append(fields, label.FieldUIDNext)
+	}
+	if m.highest_mod_seq != nil {
+		fields = append(fields, label.FieldHighestModSeq)
+	}
+	if m.mod_seq_floor != nil {
+		fields = append(fields, label.FieldModSeqFloor)
 	}
 	if m.created_at != nil {
 		fields = append(fields, label.FieldCreatedAt)
@@ -7810,6 +8671,10 @@ func (m *LabelMutation) Field(name string) (ent.Value, bool) {
 		return m.UIDValidity()
 	case label.FieldUIDNext:
 		return m.UIDNext()
+	case label.FieldHighestModSeq:
+		return m.HighestModSeq()
+	case label.FieldModSeqFloor:
+		return m.ModSeqFloor()
 	case label.FieldCreatedAt:
 		return m.CreatedAt()
 	case label.FieldUpdatedAt:
@@ -7831,6 +8696,10 @@ func (m *LabelMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldUIDValidity(ctx)
 	case label.FieldUIDNext:
 		return m.OldUIDNext(ctx)
+	case label.FieldHighestModSeq:
+		return m.OldHighestModSeq(ctx)
+	case label.FieldModSeqFloor:
+		return m.OldModSeqFloor(ctx)
 	case label.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case label.FieldUpdatedAt:
@@ -7872,6 +8741,20 @@ func (m *LabelMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetUIDNext(v)
 		return nil
+	case label.FieldHighestModSeq:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetHighestModSeq(v)
+		return nil
+	case label.FieldModSeqFloor:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModSeqFloor(v)
+		return nil
 	case label.FieldCreatedAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -7900,6 +8783,12 @@ func (m *LabelMutation) AddedFields() []string {
 	if m.adduid_next != nil {
 		fields = append(fields, label.FieldUIDNext)
 	}
+	if m.addhighest_mod_seq != nil {
+		fields = append(fields, label.FieldHighestModSeq)
+	}
+	if m.addmod_seq_floor != nil {
+		fields = append(fields, label.FieldModSeqFloor)
+	}
 	return fields
 }
 
@@ -7912,6 +8801,10 @@ func (m *LabelMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedUIDValidity()
 	case label.FieldUIDNext:
 		return m.AddedUIDNext()
+	case label.FieldHighestModSeq:
+		return m.AddedHighestModSeq()
+	case label.FieldModSeqFloor:
+		return m.AddedModSeqFloor()
 	}
 	return nil, false
 }
@@ -7934,6 +8827,20 @@ func (m *LabelMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddUIDNext(v)
+		return nil
+	case label.FieldHighestModSeq:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddHighestModSeq(v)
+		return nil
+	case label.FieldModSeqFloor:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddModSeqFloor(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Label numeric field %s", name)
@@ -7973,6 +8880,12 @@ func (m *LabelMutation) ResetField(name string) error {
 		return nil
 	case label.FieldUIDNext:
 		m.ResetUIDNext()
+		return nil
+	case label.FieldHighestModSeq:
+		m.ResetHighestModSeq()
+		return nil
+	case label.FieldModSeqFloor:
+		m.ResetModSeqFloor()
 		return nil
 	case label.FieldCreatedAt:
 		m.ResetCreatedAt()
@@ -8936,6 +9849,8 @@ type MailboxMessageMutation struct {
 	folder_id         *string
 	uid               *uint32
 	adduid            *int32
+	mod_seq           *int64
+	addmod_seq        *int64
 	original_rcpt     *string
 	base_rcpt         *string
 	plus_tag          *string
@@ -9222,6 +10137,62 @@ func (m *MailboxMessageMutation) AddedUID() (r int32, exists bool) {
 func (m *MailboxMessageMutation) ResetUID() {
 	m.uid = nil
 	m.adduid = nil
+}
+
+// SetModSeq sets the "mod_seq" field.
+func (m *MailboxMessageMutation) SetModSeq(i int64) {
+	m.mod_seq = &i
+	m.addmod_seq = nil
+}
+
+// ModSeq returns the value of the "mod_seq" field in the mutation.
+func (m *MailboxMessageMutation) ModSeq() (r int64, exists bool) {
+	v := m.mod_seq
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModSeq returns the old "mod_seq" field's value of the MailboxMessage entity.
+// If the MailboxMessage object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MailboxMessageMutation) OldModSeq(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModSeq is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModSeq requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModSeq: %w", err)
+	}
+	return oldValue.ModSeq, nil
+}
+
+// AddModSeq adds i to the "mod_seq" field.
+func (m *MailboxMessageMutation) AddModSeq(i int64) {
+	if m.addmod_seq != nil {
+		*m.addmod_seq += i
+	} else {
+		m.addmod_seq = &i
+	}
+}
+
+// AddedModSeq returns the value that was added to the "mod_seq" field in this mutation.
+func (m *MailboxMessageMutation) AddedModSeq() (r int64, exists bool) {
+	v := m.addmod_seq
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetModSeq resets all changes to the "mod_seq" field.
+func (m *MailboxMessageMutation) ResetModSeq() {
+	m.mod_seq = nil
+	m.addmod_seq = nil
 }
 
 // SetOriginalRcpt sets the "original_rcpt" field.
@@ -9794,7 +10765,7 @@ func (m *MailboxMessageMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MailboxMessageMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.mailbox_id != nil {
 		fields = append(fields, mailboxmessage.FieldMailboxID)
 	}
@@ -9806,6 +10777,9 @@ func (m *MailboxMessageMutation) Fields() []string {
 	}
 	if m.uid != nil {
 		fields = append(fields, mailboxmessage.FieldUID)
+	}
+	if m.mod_seq != nil {
+		fields = append(fields, mailboxmessage.FieldModSeq)
 	}
 	if m.original_rcpt != nil {
 		fields = append(fields, mailboxmessage.FieldOriginalRcpt)
@@ -9862,6 +10836,8 @@ func (m *MailboxMessageMutation) Field(name string) (ent.Value, bool) {
 		return m.FolderID()
 	case mailboxmessage.FieldUID:
 		return m.UID()
+	case mailboxmessage.FieldModSeq:
+		return m.ModSeq()
 	case mailboxmessage.FieldOriginalRcpt:
 		return m.OriginalRcpt()
 	case mailboxmessage.FieldBaseRcpt:
@@ -9905,6 +10881,8 @@ func (m *MailboxMessageMutation) OldField(ctx context.Context, name string) (ent
 		return m.OldFolderID(ctx)
 	case mailboxmessage.FieldUID:
 		return m.OldUID(ctx)
+	case mailboxmessage.FieldModSeq:
+		return m.OldModSeq(ctx)
 	case mailboxmessage.FieldOriginalRcpt:
 		return m.OldOriginalRcpt(ctx)
 	case mailboxmessage.FieldBaseRcpt:
@@ -9967,6 +10945,13 @@ func (m *MailboxMessageMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetUID(v)
+		return nil
+	case mailboxmessage.FieldModSeq:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModSeq(v)
 		return nil
 	case mailboxmessage.FieldOriginalRcpt:
 		v, ok := value.(string)
@@ -10070,6 +11055,9 @@ func (m *MailboxMessageMutation) AddedFields() []string {
 	if m.adduid != nil {
 		fields = append(fields, mailboxmessage.FieldUID)
 	}
+	if m.addmod_seq != nil {
+		fields = append(fields, mailboxmessage.FieldModSeq)
+	}
 	return fields
 }
 
@@ -10080,6 +11068,8 @@ func (m *MailboxMessageMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
 	case mailboxmessage.FieldUID:
 		return m.AddedUID()
+	case mailboxmessage.FieldModSeq:
+		return m.AddedModSeq()
 	}
 	return nil, false
 }
@@ -10095,6 +11085,13 @@ func (m *MailboxMessageMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddUID(v)
+		return nil
+	case mailboxmessage.FieldModSeq:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddModSeq(v)
 		return nil
 	}
 	return fmt.Errorf("unknown MailboxMessage numeric field %s", name)
@@ -10161,6 +11158,9 @@ func (m *MailboxMessageMutation) ResetField(name string) error {
 		return nil
 	case mailboxmessage.FieldUID:
 		m.ResetUID()
+		return nil
+	case mailboxmessage.FieldModSeq:
+		m.ResetModSeq()
 		return nil
 	case mailboxmessage.FieldOriginalRcpt:
 		m.ResetOriginalRcpt()
@@ -10263,6 +11263,8 @@ type MailboxMessageLabelMutation struct {
 	label_id           *string
 	uid                *uint32
 	adduid             *int32
+	mod_seq            *int64
+	addmod_seq         *int64
 	created_at         *time.Time
 	clearedFields      map[string]struct{}
 	done               bool
@@ -10502,6 +11504,62 @@ func (m *MailboxMessageLabelMutation) ResetUID() {
 	m.adduid = nil
 }
 
+// SetModSeq sets the "mod_seq" field.
+func (m *MailboxMessageLabelMutation) SetModSeq(i int64) {
+	m.mod_seq = &i
+	m.addmod_seq = nil
+}
+
+// ModSeq returns the value of the "mod_seq" field in the mutation.
+func (m *MailboxMessageLabelMutation) ModSeq() (r int64, exists bool) {
+	v := m.mod_seq
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldModSeq returns the old "mod_seq" field's value of the MailboxMessageLabel entity.
+// If the MailboxMessageLabel object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MailboxMessageLabelMutation) OldModSeq(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldModSeq is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldModSeq requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldModSeq: %w", err)
+	}
+	return oldValue.ModSeq, nil
+}
+
+// AddModSeq adds i to the "mod_seq" field.
+func (m *MailboxMessageLabelMutation) AddModSeq(i int64) {
+	if m.addmod_seq != nil {
+		*m.addmod_seq += i
+	} else {
+		m.addmod_seq = &i
+	}
+}
+
+// AddedModSeq returns the value that was added to the "mod_seq" field in this mutation.
+func (m *MailboxMessageLabelMutation) AddedModSeq() (r int64, exists bool) {
+	v := m.addmod_seq
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetModSeq resets all changes to the "mod_seq" field.
+func (m *MailboxMessageLabelMutation) ResetModSeq() {
+	m.mod_seq = nil
+	m.addmod_seq = nil
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *MailboxMessageLabelMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -10572,7 +11630,7 @@ func (m *MailboxMessageLabelMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MailboxMessageLabelMutation) Fields() []string {
-	fields := make([]string, 0, 4)
+	fields := make([]string, 0, 5)
 	if m.mailbox_message_id != nil {
 		fields = append(fields, mailboxmessagelabel.FieldMailboxMessageID)
 	}
@@ -10581,6 +11639,9 @@ func (m *MailboxMessageLabelMutation) Fields() []string {
 	}
 	if m.uid != nil {
 		fields = append(fields, mailboxmessagelabel.FieldUID)
+	}
+	if m.mod_seq != nil {
+		fields = append(fields, mailboxmessagelabel.FieldModSeq)
 	}
 	if m.created_at != nil {
 		fields = append(fields, mailboxmessagelabel.FieldCreatedAt)
@@ -10599,6 +11660,8 @@ func (m *MailboxMessageLabelMutation) Field(name string) (ent.Value, bool) {
 		return m.LabelID()
 	case mailboxmessagelabel.FieldUID:
 		return m.UID()
+	case mailboxmessagelabel.FieldModSeq:
+		return m.ModSeq()
 	case mailboxmessagelabel.FieldCreatedAt:
 		return m.CreatedAt()
 	}
@@ -10616,6 +11679,8 @@ func (m *MailboxMessageLabelMutation) OldField(ctx context.Context, name string)
 		return m.OldLabelID(ctx)
 	case mailboxmessagelabel.FieldUID:
 		return m.OldUID(ctx)
+	case mailboxmessagelabel.FieldModSeq:
+		return m.OldModSeq(ctx)
 	case mailboxmessagelabel.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	}
@@ -10648,6 +11713,13 @@ func (m *MailboxMessageLabelMutation) SetField(name string, value ent.Value) err
 		}
 		m.SetUID(v)
 		return nil
+	case mailboxmessagelabel.FieldModSeq:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetModSeq(v)
+		return nil
 	case mailboxmessagelabel.FieldCreatedAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -10666,6 +11738,9 @@ func (m *MailboxMessageLabelMutation) AddedFields() []string {
 	if m.adduid != nil {
 		fields = append(fields, mailboxmessagelabel.FieldUID)
 	}
+	if m.addmod_seq != nil {
+		fields = append(fields, mailboxmessagelabel.FieldModSeq)
+	}
 	return fields
 }
 
@@ -10676,6 +11751,8 @@ func (m *MailboxMessageLabelMutation) AddedField(name string) (ent.Value, bool) 
 	switch name {
 	case mailboxmessagelabel.FieldUID:
 		return m.AddedUID()
+	case mailboxmessagelabel.FieldModSeq:
+		return m.AddedModSeq()
 	}
 	return nil, false
 }
@@ -10691,6 +11768,13 @@ func (m *MailboxMessageLabelMutation) AddField(name string, value ent.Value) err
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddUID(v)
+		return nil
+	case mailboxmessagelabel.FieldModSeq:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddModSeq(v)
 		return nil
 	}
 	return fmt.Errorf("unknown MailboxMessageLabel numeric field %s", name)
@@ -10727,6 +11811,9 @@ func (m *MailboxMessageLabelMutation) ResetField(name string) error {
 		return nil
 	case mailboxmessagelabel.FieldUID:
 		m.ResetUID()
+		return nil
+	case mailboxmessagelabel.FieldModSeq:
+		m.ResetModSeq()
 		return nil
 	case mailboxmessagelabel.FieldCreatedAt:
 		m.ResetCreatedAt()

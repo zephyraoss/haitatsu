@@ -44,8 +44,13 @@ func (s *session) Search(kind goimapserver.NumKind, criteria *imap.SearchCriteri
 	var seqSet imap.SeqSet
 	var uidSet imap.UIDSet
 	var minNum, maxNum uint32
+	var highest uint64
+	includeModSeq := criteria.HasModSeq()
 	for _, candidate := range matches {
 		num := candidate.number(kind)
+		if includeModSeq {
+			highest = max(highest, candidate.entry.modSeq)
+		}
 		if kind == goimapserver.NumKindUID {
 			uidSet.AddNum(imap.UID(num))
 		} else {
@@ -58,7 +63,16 @@ func (s *session) Search(kind goimapserver.NumKind, criteria *imap.SearchCriteri
 			maxNum = num
 		}
 	}
-	data := &imap.SearchData{Count: uint32(len(matches)), Min: minNum, Max: maxNum}
+	if includeModSeq && len(matches) > 0 && options != nil && !options.ReturnAll && !options.ReturnCount {
+		highest = 0
+		if options.ReturnMin {
+			highest = matches[0].entry.modSeq
+		}
+		if options.ReturnMax {
+			highest = max(highest, matches[len(matches)-1].entry.modSeq)
+		}
+	}
+	data := &imap.SearchData{Count: uint32(len(matches)), Min: minNum, Max: maxNum, ModSeq: highest}
 	if kind == goimapserver.NumKindUID {
 		data.All = uidSet
 	} else {
@@ -289,6 +303,9 @@ func (sc *searchContext) raw(candidate *searchCandidate) ([]byte, error) {
 func (sc *searchContext) matches(criteria *imap.SearchCriteria, candidate *searchCandidate) (bool, error) {
 	if criteria == nil {
 		return true, nil
+	}
+	if criteria.ModSeq != nil && candidate.entry.modSeq < criteria.ModSeq.ModSeq {
+		return false, nil
 	}
 	seq := uint32(candidate.index + 1)
 	for _, set := range criteria.SeqNum {

@@ -17,6 +17,8 @@ func (Label) Fields() []ent.Field {
 		field.String("name"),
 		field.Uint32("uid_validity").Default(1),
 		field.Uint32("uid_next").Default(1),
+		field.Int64("highest_mod_seq").Default(1),
+		field.Int64("mod_seq_floor").Default(1),
 		createdAtField(),
 		updatedAtField(),
 	}

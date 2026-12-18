@@ -92,6 +92,27 @@ func (_u *MailboxMessageUpdate) AddUID(v int32) *MailboxMessageUpdate {
 	return _u
 }
 
+// SetModSeq sets the "mod_seq" field.
+func (_u *MailboxMessageUpdate) SetModSeq(v int64) *MailboxMessageUpdate {
+	_u.mutation.ResetModSeq()
+	_u.mutation.SetModSeq(v)
+	return _u
+}
+
+// SetNillableModSeq sets the "mod_seq" field if the given value is not nil.
+func (_u *MailboxMessageUpdate) SetNillableModSeq(v *int64) *MailboxMessageUpdate {
+	if v != nil {
+		_u.SetModSeq(*v)
+	}
+	return _u
+}
+
+// AddModSeq adds value to the "mod_seq" field.
+func (_u *MailboxMessageUpdate) AddModSeq(v int64) *MailboxMessageUpdate {
+	_u.mutation.AddModSeq(v)
+	return _u
+}
+
 // SetOriginalRcpt sets the "original_rcpt" field.
 func (_u *MailboxMessageUpdate) SetOriginalRcpt(v string) *MailboxMessageUpdate {
 	_u.mutation.SetOriginalRcpt(v)
@@ -339,6 +360,12 @@ func (_u *MailboxMessageUpdate) sqlSave(ctx context.Context) (_node int, err err
 	if value, ok := _u.mutation.AddedUID(); ok {
 		_spec.AddField(mailboxmessage.FieldUID, field.TypeUint32, value)
 	}
+	if value, ok := _u.mutation.ModSeq(); ok {
+		_spec.SetField(mailboxmessage.FieldModSeq, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedModSeq(); ok {
+		_spec.AddField(mailboxmessage.FieldModSeq, field.TypeInt64, value)
+	}
 	if value, ok := _u.mutation.OriginalRcpt(); ok {
 		_spec.SetField(mailboxmessage.FieldOriginalRcpt, field.TypeString, value)
 	}
@@ -472,6 +499,27 @@ func (_u *MailboxMessageUpdateOne) SetNillableUID(v *uint32) *MailboxMessageUpda
 // AddUID adds value to the "uid" field.
 func (_u *MailboxMessageUpdateOne) AddUID(v int32) *MailboxMessageUpdateOne {
 	_u.mutation.AddUID(v)
+	return _u
+}
+
+// SetModSeq sets the "mod_seq" field.
+func (_u *MailboxMessageUpdateOne) SetModSeq(v int64) *MailboxMessageUpdateOne {
+	_u.mutation.ResetModSeq()
+	_u.mutation.SetModSeq(v)
+	return _u
+}
+
+// SetNillableModSeq sets the "mod_seq" field if the given value is not nil.
+func (_u *MailboxMessageUpdateOne) SetNillableModSeq(v *int64) *MailboxMessageUpdateOne {
+	if v != nil {
+		_u.SetModSeq(*v)
+	}
+	return _u
+}
+
+// AddModSeq adds value to the "mod_seq" field.
+func (_u *MailboxMessageUpdateOne) AddModSeq(v int64) *MailboxMessageUpdateOne {
+	_u.mutation.AddModSeq(v)
 	return _u
 }
 
@@ -751,6 +799,12 @@ func (_u *MailboxMessageUpdateOne) sqlSave(ctx context.Context) (_node *MailboxM
 	}
 	if value, ok := _u.mutation.AddedUID(); ok {
 		_spec.AddField(mailboxmessage.FieldUID, field.TypeUint32, value)
+	}
+	if value, ok := _u.mutation.ModSeq(); ok {
+		_spec.SetField(mailboxmessage.FieldModSeq, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedModSeq(); ok {
+		_spec.AddField(mailboxmessage.FieldModSeq, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.OriginalRcpt(); ok {
 		_spec.SetField(mailboxmessage.FieldOriginalRcpt, field.TypeString, value)

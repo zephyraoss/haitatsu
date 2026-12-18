@@ -34,6 +34,11 @@ func (c *Conn) handleSort(dec *imapwire.Decoder, numKind NumKind) error {
 	if err := c.checkState(imap.ConnStateSelected); err != nil {
 		return err
 	}
+	if criteria.HasModSeq() {
+		if err := c.enableCondStore(); err != nil {
+			return err
+		}
+	}
 	session, ok := c.session.(SessionSort)
 	if !ok {
 		return newClientBugError("SORT is not supported")
@@ -47,6 +52,11 @@ func (c *Conn) handleSort(dec *imapwire.Decoder, numKind NumKind) error {
 	enc.Atom("*").SP().Atom("SORT")
 	for _, num := range nums {
 		enc.SP().Number(num)
+	}
+	if len(nums) > 0 && criteria.HasModSeq() {
+		if session, ok := c.session.(SessionSortModSeq); ok {
+			enc.SP().Special('(').Atom("MODSEQ").SP().ModSeq(session.SortModSeq(numKind, nums)).Special(')')
+		}
 	}
 	return enc.CRLF()
 }
@@ -62,6 +72,11 @@ func (c *Conn) handleThread(dec *imapwire.Decoder, numKind NumKind) error {
 	}
 	if err := c.checkState(imap.ConnStateSelected); err != nil {
 		return err
+	}
+	if criteria.HasModSeq() {
+		if err := c.enableCondStore(); err != nil {
+			return err
+		}
 	}
 	session, ok := c.session.(SessionThread)
 	if !ok {

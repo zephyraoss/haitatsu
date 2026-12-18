@@ -28,6 +28,8 @@ type Tx struct {
 	EventLog *EventLogClient
 	// ExportJob is the client for interacting with the ExportJob builders.
 	ExportJob *ExportJobClient
+	// Expunge is the client for interacting with the Expunge builders.
+	Expunge *ExpungeClient
 	// Folder is the client for interacting with the Folder builders.
 	Folder *FolderClient
 	// ImportJob is the client for interacting with the ImportJob builders.
@@ -194,6 +196,7 @@ func (tx *Tx) init() {
 	tx.DKIMKey = NewDKIMKeyClient(tx.config)
 	tx.EventLog = NewEventLogClient(tx.config)
 	tx.ExportJob = NewExportJobClient(tx.config)
+	tx.Expunge = NewExpungeClient(tx.config)
 	tx.Folder = NewFolderClient(tx.config)
 	tx.ImportJob = NewImportJobClient(tx.config)
 	tx.Label = NewLabelClient(tx.config)

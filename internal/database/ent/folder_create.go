@@ -77,6 +77,34 @@ func (_c *FolderCreate) SetNillableUIDNext(v *uint32) *FolderCreate {
 	return _c
 }
 
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (_c *FolderCreate) SetHighestModSeq(v int64) *FolderCreate {
+	_c.mutation.SetHighestModSeq(v)
+	return _c
+}
+
+// SetNillableHighestModSeq sets the "highest_mod_seq" field if the given value is not nil.
+func (_c *FolderCreate) SetNillableHighestModSeq(v *int64) *FolderCreate {
+	if v != nil {
+		_c.SetHighestModSeq(*v)
+	}
+	return _c
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (_c *FolderCreate) SetModSeqFloor(v int64) *FolderCreate {
+	_c.mutation.SetModSeqFloor(v)
+	return _c
+}
+
+// SetNillableModSeqFloor sets the "mod_seq_floor" field if the given value is not nil.
+func (_c *FolderCreate) SetNillableModSeqFloor(v *int64) *FolderCreate {
+	if v != nil {
+		_c.SetModSeqFloor(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *FolderCreate) SetCreatedAt(v time.Time) *FolderCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -166,6 +194,14 @@ func (_c *FolderCreate) defaults() {
 		v := folder.DefaultUIDNext
 		_c.mutation.SetUIDNext(v)
 	}
+	if _, ok := _c.mutation.HighestModSeq(); !ok {
+		v := folder.DefaultHighestModSeq
+		_c.mutation.SetHighestModSeq(v)
+	}
+	if _, ok := _c.mutation.ModSeqFloor(); !ok {
+		v := folder.DefaultModSeqFloor
+		_c.mutation.SetModSeqFloor(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := folder.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -196,6 +232,12 @@ func (_c *FolderCreate) check() error {
 	}
 	if _, ok := _c.mutation.UIDNext(); !ok {
 		return &ValidationError{Name: "uid_next", err: errors.New(`ent: missing required field "Folder.uid_next"`)}
+	}
+	if _, ok := _c.mutation.HighestModSeq(); !ok {
+		return &ValidationError{Name: "highest_mod_seq", err: errors.New(`ent: missing required field "Folder.highest_mod_seq"`)}
+	}
+	if _, ok := _c.mutation.ModSeqFloor(); !ok {
+		return &ValidationError{Name: "mod_seq_floor", err: errors.New(`ent: missing required field "Folder.mod_seq_floor"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Folder.created_at"`)}
@@ -258,6 +300,14 @@ func (_c *FolderCreate) createSpec() (*Folder, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.UIDNext(); ok {
 		_spec.SetField(folder.FieldUIDNext, field.TypeUint32, value)
 		_node.UIDNext = value
+	}
+	if value, ok := _c.mutation.HighestModSeq(); ok {
+		_spec.SetField(folder.FieldHighestModSeq, field.TypeInt64, value)
+		_node.HighestModSeq = value
+	}
+	if value, ok := _c.mutation.ModSeqFloor(); ok {
+		_spec.SetField(folder.FieldModSeqFloor, field.TypeInt64, value)
+		_node.ModSeqFloor = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(folder.FieldCreatedAt, field.TypeTime, value)
@@ -388,6 +438,42 @@ func (u *FolderUpsert) UpdateUIDNext() *FolderUpsert {
 // AddUIDNext adds v to the "uid_next" field.
 func (u *FolderUpsert) AddUIDNext(v uint32) *FolderUpsert {
 	u.Add(folder.FieldUIDNext, v)
+	return u
+}
+
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (u *FolderUpsert) SetHighestModSeq(v int64) *FolderUpsert {
+	u.Set(folder.FieldHighestModSeq, v)
+	return u
+}
+
+// UpdateHighestModSeq sets the "highest_mod_seq" field to the value that was provided on create.
+func (u *FolderUpsert) UpdateHighestModSeq() *FolderUpsert {
+	u.SetExcluded(folder.FieldHighestModSeq)
+	return u
+}
+
+// AddHighestModSeq adds v to the "highest_mod_seq" field.
+func (u *FolderUpsert) AddHighestModSeq(v int64) *FolderUpsert {
+	u.Add(folder.FieldHighestModSeq, v)
+	return u
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (u *FolderUpsert) SetModSeqFloor(v int64) *FolderUpsert {
+	u.Set(folder.FieldModSeqFloor, v)
+	return u
+}
+
+// UpdateModSeqFloor sets the "mod_seq_floor" field to the value that was provided on create.
+func (u *FolderUpsert) UpdateModSeqFloor() *FolderUpsert {
+	u.SetExcluded(folder.FieldModSeqFloor)
+	return u
+}
+
+// AddModSeqFloor adds v to the "mod_seq_floor" field.
+func (u *FolderUpsert) AddModSeqFloor(v int64) *FolderUpsert {
+	u.Add(folder.FieldModSeqFloor, v)
 	return u
 }
 
@@ -535,6 +621,48 @@ func (u *FolderUpsertOne) AddUIDNext(v uint32) *FolderUpsertOne {
 func (u *FolderUpsertOne) UpdateUIDNext() *FolderUpsertOne {
 	return u.Update(func(s *FolderUpsert) {
 		s.UpdateUIDNext()
+	})
+}
+
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (u *FolderUpsertOne) SetHighestModSeq(v int64) *FolderUpsertOne {
+	return u.Update(func(s *FolderUpsert) {
+		s.SetHighestModSeq(v)
+	})
+}
+
+// AddHighestModSeq adds v to the "highest_mod_seq" field.
+func (u *FolderUpsertOne) AddHighestModSeq(v int64) *FolderUpsertOne {
+	return u.Update(func(s *FolderUpsert) {
+		s.AddHighestModSeq(v)
+	})
+}
+
+// UpdateHighestModSeq sets the "highest_mod_seq" field to the value that was provided on create.
+func (u *FolderUpsertOne) UpdateHighestModSeq() *FolderUpsertOne {
+	return u.Update(func(s *FolderUpsert) {
+		s.UpdateHighestModSeq()
+	})
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (u *FolderUpsertOne) SetModSeqFloor(v int64) *FolderUpsertOne {
+	return u.Update(func(s *FolderUpsert) {
+		s.SetModSeqFloor(v)
+	})
+}
+
+// AddModSeqFloor adds v to the "mod_seq_floor" field.
+func (u *FolderUpsertOne) AddModSeqFloor(v int64) *FolderUpsertOne {
+	return u.Update(func(s *FolderUpsert) {
+		s.AddModSeqFloor(v)
+	})
+}
+
+// UpdateModSeqFloor sets the "mod_seq_floor" field to the value that was provided on create.
+func (u *FolderUpsertOne) UpdateModSeqFloor() *FolderUpsertOne {
+	return u.Update(func(s *FolderUpsert) {
+		s.UpdateModSeqFloor()
 	})
 }
 
@@ -851,6 +979,48 @@ func (u *FolderUpsertBulk) AddUIDNext(v uint32) *FolderUpsertBulk {
 func (u *FolderUpsertBulk) UpdateUIDNext() *FolderUpsertBulk {
 	return u.Update(func(s *FolderUpsert) {
 		s.UpdateUIDNext()
+	})
+}
+
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (u *FolderUpsertBulk) SetHighestModSeq(v int64) *FolderUpsertBulk {
+	return u.Update(func(s *FolderUpsert) {
+		s.SetHighestModSeq(v)
+	})
+}
+
+// AddHighestModSeq adds v to the "highest_mod_seq" field.
+func (u *FolderUpsertBulk) AddHighestModSeq(v int64) *FolderUpsertBulk {
+	return u.Update(func(s *FolderUpsert) {
+		s.AddHighestModSeq(v)
+	})
+}
+
+// UpdateHighestModSeq sets the "highest_mod_seq" field to the value that was provided on create.
+func (u *FolderUpsertBulk) UpdateHighestModSeq() *FolderUpsertBulk {
+	return u.Update(func(s *FolderUpsert) {
+		s.UpdateHighestModSeq()
+	})
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (u *FolderUpsertBulk) SetModSeqFloor(v int64) *FolderUpsertBulk {
+	return u.Update(func(s *FolderUpsert) {
+		s.SetModSeqFloor(v)
+	})
+}
+
+// AddModSeqFloor adds v to the "mod_seq_floor" field.
+func (u *FolderUpsertBulk) AddModSeqFloor(v int64) *FolderUpsertBulk {
+	return u.Update(func(s *FolderUpsert) {
+		s.AddModSeqFloor(v)
+	})
+}
+
+// UpdateModSeqFloor sets the "mod_seq_floor" field to the value that was provided on create.
+func (u *FolderUpsertBulk) UpdateModSeqFloor() *FolderUpsertBulk {
+	return u.Update(func(s *FolderUpsert) {
+		s.UpdateModSeqFloor()
 	})
 }
 

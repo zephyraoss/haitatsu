@@ -85,8 +85,31 @@ func (criteria *SearchCriteria) And(other *SearchCriteria) {
 		criteria.Smaller = other.Smaller
 	}
 
+	if other.ModSeq != nil && (criteria.ModSeq == nil || other.ModSeq.ModSeq > criteria.ModSeq.ModSeq) {
+		criteria.ModSeq = other.ModSeq
+	}
 	criteria.Not = append(criteria.Not, other.Not...)
 	criteria.Or = append(criteria.Or, other.Or...)
+}
+
+func (criteria *SearchCriteria) HasModSeq() bool {
+	if criteria == nil {
+		return false
+	}
+	if criteria.ModSeq != nil {
+		return true
+	}
+	for i := range criteria.Not {
+		if criteria.Not[i].HasModSeq() {
+			return true
+		}
+	}
+	for i := range criteria.Or {
+		if criteria.Or[i][0].HasModSeq() || criteria.Or[i][1].HasModSeq() {
+			return true
+		}
+	}
+	return false
 }
 
 func intersectSince(t1, t2 time.Time) time.Time {

@@ -26,6 +26,8 @@ type MailboxMessage struct {
 	FolderID string `json:"folder_id,omitempty"`
 	// UID holds the value of the "uid" field.
 	UID uint32 `json:"uid,omitempty"`
+	// ModSeq holds the value of the "mod_seq" field.
+	ModSeq int64 `json:"mod_seq,omitempty"`
 	// OriginalRcpt holds the value of the "original_rcpt" field.
 	OriginalRcpt string `json:"original_rcpt,omitempty"`
 	// BaseRcpt holds the value of the "base_rcpt" field.
@@ -64,7 +66,7 @@ func (*MailboxMessage) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case mailboxmessage.FieldRead, mailboxmessage.FieldFlagged, mailboxmessage.FieldAnswered, mailboxmessage.FieldDraft, mailboxmessage.FieldImapDeleted:
 			values[i] = new(sql.NullBool)
-		case mailboxmessage.FieldUID:
+		case mailboxmessage.FieldUID, mailboxmessage.FieldModSeq:
 			values[i] = new(sql.NullInt64)
 		case mailboxmessage.FieldID, mailboxmessage.FieldMailboxID, mailboxmessage.FieldMessageID, mailboxmessage.FieldFolderID, mailboxmessage.FieldOriginalRcpt, mailboxmessage.FieldBaseRcpt, mailboxmessage.FieldPlusTag, mailboxmessage.FieldResolvedRouteID:
 			values[i] = new(sql.NullString)
@@ -114,6 +116,12 @@ func (_m *MailboxMessage) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field uid", values[i])
 			} else if value.Valid {
 				_m.UID = uint32(value.Int64)
+			}
+		case mailboxmessage.FieldModSeq:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field mod_seq", values[i])
+			} else if value.Valid {
+				_m.ModSeq = value.Int64
 			}
 		case mailboxmessage.FieldOriginalRcpt:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -243,6 +251,9 @@ func (_m *MailboxMessage) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("uid=")
 	builder.WriteString(fmt.Sprintf("%v", _m.UID))
+	builder.WriteString(", ")
+	builder.WriteString("mod_seq=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ModSeq))
 	builder.WriteString(", ")
 	builder.WriteString("original_rcpt=")
 	builder.WriteString(_m.OriginalRcpt)

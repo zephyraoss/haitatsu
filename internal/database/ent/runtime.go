@@ -12,6 +12,7 @@ import (
 	"github.com/zephyraoss/haitatsu/internal/database/ent/dkimkey"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/eventlog"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/exportjob"
+	"github.com/zephyraoss/haitatsu/internal/database/ent/expunge"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/folder"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/importjob"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/label"
@@ -148,6 +149,16 @@ func init() {
 	exportjobDescID := exportjobFields[0].Descriptor()
 	// exportjob.DefaultID holds the default value on creation for the id field.
 	exportjob.DefaultID = exportjobDescID.Default.(func() string)
+	expungeFields := schema.Expunge{}.Fields()
+	_ = expungeFields
+	// expungeDescCreatedAt is the schema descriptor for created_at field.
+	expungeDescCreatedAt := expungeFields[4].Descriptor()
+	// expunge.DefaultCreatedAt holds the default value on creation for the created_at field.
+	expunge.DefaultCreatedAt = expungeDescCreatedAt.Default.(func() time.Time)
+	// expungeDescID is the schema descriptor for id field.
+	expungeDescID := expungeFields[0].Descriptor()
+	// expunge.DefaultID holds the default value on creation for the id field.
+	expunge.DefaultID = expungeDescID.Default.(func() string)
 	folderFields := schema.Folder{}.Fields()
 	_ = folderFields
 	// folderDescSystem is the schema descriptor for system field.
@@ -162,12 +173,20 @@ func init() {
 	folderDescUIDNext := folderFields[5].Descriptor()
 	// folder.DefaultUIDNext holds the default value on creation for the uid_next field.
 	folder.DefaultUIDNext = folderDescUIDNext.Default.(uint32)
+	// folderDescHighestModSeq is the schema descriptor for highest_mod_seq field.
+	folderDescHighestModSeq := folderFields[6].Descriptor()
+	// folder.DefaultHighestModSeq holds the default value on creation for the highest_mod_seq field.
+	folder.DefaultHighestModSeq = folderDescHighestModSeq.Default.(int64)
+	// folderDescModSeqFloor is the schema descriptor for mod_seq_floor field.
+	folderDescModSeqFloor := folderFields[7].Descriptor()
+	// folder.DefaultModSeqFloor holds the default value on creation for the mod_seq_floor field.
+	folder.DefaultModSeqFloor = folderDescModSeqFloor.Default.(int64)
 	// folderDescCreatedAt is the schema descriptor for created_at field.
-	folderDescCreatedAt := folderFields[6].Descriptor()
+	folderDescCreatedAt := folderFields[8].Descriptor()
 	// folder.DefaultCreatedAt holds the default value on creation for the created_at field.
 	folder.DefaultCreatedAt = folderDescCreatedAt.Default.(func() time.Time)
 	// folderDescUpdatedAt is the schema descriptor for updated_at field.
-	folderDescUpdatedAt := folderFields[7].Descriptor()
+	folderDescUpdatedAt := folderFields[9].Descriptor()
 	// folder.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	folder.DefaultUpdatedAt = folderDescUpdatedAt.Default.(func() time.Time)
 	// folder.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
@@ -210,12 +229,20 @@ func init() {
 	labelDescUIDNext := labelFields[4].Descriptor()
 	// label.DefaultUIDNext holds the default value on creation for the uid_next field.
 	label.DefaultUIDNext = labelDescUIDNext.Default.(uint32)
+	// labelDescHighestModSeq is the schema descriptor for highest_mod_seq field.
+	labelDescHighestModSeq := labelFields[5].Descriptor()
+	// label.DefaultHighestModSeq holds the default value on creation for the highest_mod_seq field.
+	label.DefaultHighestModSeq = labelDescHighestModSeq.Default.(int64)
+	// labelDescModSeqFloor is the schema descriptor for mod_seq_floor field.
+	labelDescModSeqFloor := labelFields[6].Descriptor()
+	// label.DefaultModSeqFloor holds the default value on creation for the mod_seq_floor field.
+	label.DefaultModSeqFloor = labelDescModSeqFloor.Default.(int64)
 	// labelDescCreatedAt is the schema descriptor for created_at field.
-	labelDescCreatedAt := labelFields[5].Descriptor()
+	labelDescCreatedAt := labelFields[7].Descriptor()
 	// label.DefaultCreatedAt holds the default value on creation for the created_at field.
 	label.DefaultCreatedAt = labelDescCreatedAt.Default.(func() time.Time)
 	// labelDescUpdatedAt is the schema descriptor for updated_at field.
-	labelDescUpdatedAt := labelFields[6].Descriptor()
+	labelDescUpdatedAt := labelFields[8].Descriptor()
 	// label.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	label.DefaultUpdatedAt = labelDescUpdatedAt.Default.(func() time.Time)
 	// label.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
@@ -258,32 +285,36 @@ func init() {
 	mailboxmessageDescUID := mailboxmessageFields[4].Descriptor()
 	// mailboxmessage.DefaultUID holds the default value on creation for the uid field.
 	mailboxmessage.DefaultUID = mailboxmessageDescUID.Default.(uint32)
+	// mailboxmessageDescModSeq is the schema descriptor for mod_seq field.
+	mailboxmessageDescModSeq := mailboxmessageFields[5].Descriptor()
+	// mailboxmessage.DefaultModSeq holds the default value on creation for the mod_seq field.
+	mailboxmessage.DefaultModSeq = mailboxmessageDescModSeq.Default.(int64)
 	// mailboxmessageDescRead is the schema descriptor for read field.
-	mailboxmessageDescRead := mailboxmessageFields[9].Descriptor()
+	mailboxmessageDescRead := mailboxmessageFields[10].Descriptor()
 	// mailboxmessage.DefaultRead holds the default value on creation for the read field.
 	mailboxmessage.DefaultRead = mailboxmessageDescRead.Default.(bool)
 	// mailboxmessageDescFlagged is the schema descriptor for flagged field.
-	mailboxmessageDescFlagged := mailboxmessageFields[10].Descriptor()
+	mailboxmessageDescFlagged := mailboxmessageFields[11].Descriptor()
 	// mailboxmessage.DefaultFlagged holds the default value on creation for the flagged field.
 	mailboxmessage.DefaultFlagged = mailboxmessageDescFlagged.Default.(bool)
 	// mailboxmessageDescAnswered is the schema descriptor for answered field.
-	mailboxmessageDescAnswered := mailboxmessageFields[11].Descriptor()
+	mailboxmessageDescAnswered := mailboxmessageFields[12].Descriptor()
 	// mailboxmessage.DefaultAnswered holds the default value on creation for the answered field.
 	mailboxmessage.DefaultAnswered = mailboxmessageDescAnswered.Default.(bool)
 	// mailboxmessageDescDraft is the schema descriptor for draft field.
-	mailboxmessageDescDraft := mailboxmessageFields[12].Descriptor()
+	mailboxmessageDescDraft := mailboxmessageFields[13].Descriptor()
 	// mailboxmessage.DefaultDraft holds the default value on creation for the draft field.
 	mailboxmessage.DefaultDraft = mailboxmessageDescDraft.Default.(bool)
 	// mailboxmessageDescImapDeleted is the schema descriptor for imap_deleted field.
-	mailboxmessageDescImapDeleted := mailboxmessageFields[13].Descriptor()
+	mailboxmessageDescImapDeleted := mailboxmessageFields[14].Descriptor()
 	// mailboxmessage.DefaultImapDeleted holds the default value on creation for the imap_deleted field.
 	mailboxmessage.DefaultImapDeleted = mailboxmessageDescImapDeleted.Default.(bool)
 	// mailboxmessageDescCreatedAt is the schema descriptor for created_at field.
-	mailboxmessageDescCreatedAt := mailboxmessageFields[15].Descriptor()
+	mailboxmessageDescCreatedAt := mailboxmessageFields[16].Descriptor()
 	// mailboxmessage.DefaultCreatedAt holds the default value on creation for the created_at field.
 	mailboxmessage.DefaultCreatedAt = mailboxmessageDescCreatedAt.Default.(func() time.Time)
 	// mailboxmessageDescUpdatedAt is the schema descriptor for updated_at field.
-	mailboxmessageDescUpdatedAt := mailboxmessageFields[16].Descriptor()
+	mailboxmessageDescUpdatedAt := mailboxmessageFields[17].Descriptor()
 	// mailboxmessage.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	mailboxmessage.DefaultUpdatedAt = mailboxmessageDescUpdatedAt.Default.(func() time.Time)
 	// mailboxmessage.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
@@ -298,8 +329,12 @@ func init() {
 	mailboxmessagelabelDescUID := mailboxmessagelabelFields[3].Descriptor()
 	// mailboxmessagelabel.DefaultUID holds the default value on creation for the uid field.
 	mailboxmessagelabel.DefaultUID = mailboxmessagelabelDescUID.Default.(uint32)
+	// mailboxmessagelabelDescModSeq is the schema descriptor for mod_seq field.
+	mailboxmessagelabelDescModSeq := mailboxmessagelabelFields[4].Descriptor()
+	// mailboxmessagelabel.DefaultModSeq holds the default value on creation for the mod_seq field.
+	mailboxmessagelabel.DefaultModSeq = mailboxmessagelabelDescModSeq.Default.(int64)
 	// mailboxmessagelabelDescCreatedAt is the schema descriptor for created_at field.
-	mailboxmessagelabelDescCreatedAt := mailboxmessagelabelFields[4].Descriptor()
+	mailboxmessagelabelDescCreatedAt := mailboxmessagelabelFields[5].Descriptor()
 	// mailboxmessagelabel.DefaultCreatedAt holds the default value on creation for the created_at field.
 	mailboxmessagelabel.DefaultCreatedAt = mailboxmessagelabelDescCreatedAt.Default.(func() time.Time)
 	// mailboxmessagelabelDescID is the schema descriptor for id field.

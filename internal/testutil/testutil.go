@@ -91,7 +91,7 @@ func NewClient(t testing.TB) (*ent.Client, *stdsql.DB) {
 	return client, db
 }
 
-func NewPostgresClient(t testing.TB) *ent.Client {
+func NewPostgresDB(t testing.TB) *stdsql.DB {
 	t.Helper()
 	dsn := os.Getenv("HAITATSU_TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -113,6 +113,13 @@ func NewPostgresClient(t testing.TB) *ent.Client {
 	}
 	config.RuntimeParams["search_path"] = schema
 	db := stdlib.OpenDB(*config)
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func NewPostgresClient(t testing.TB) *ent.Client {
+	t.Helper()
+	db := NewPostgresDB(t)
 	client := ent.NewClient(ent.Driver(entsql.OpenDB(dialect.Postgres, db)))
 	t.Cleanup(func() { client.Close() })
 	if err := client.Schema.Create(context.Background()); err != nil {

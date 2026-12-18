@@ -19,6 +19,7 @@ import (
 	"github.com/zephyraoss/haitatsu/internal/database/ent/dkimkey"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/eventlog"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/exportjob"
+	"github.com/zephyraoss/haitatsu/internal/database/ent/expunge"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/folder"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/importjob"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/label"
@@ -100,6 +101,7 @@ func checkColumn(t, c string) error {
 			dkimkey.Table:             dkimkey.ValidColumn,
 			eventlog.Table:            eventlog.ValidColumn,
 			exportjob.Table:           exportjob.ValidColumn,
+			expunge.Table:             expunge.ValidColumn,
 			folder.Table:              folder.ValidColumn,
 			importjob.Table:           importjob.ValidColumn,
 			label.Table:               label.ValidColumn,

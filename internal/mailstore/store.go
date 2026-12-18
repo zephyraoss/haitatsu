@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -117,7 +118,10 @@ func LockMailbox(ctx context.Context, tx *ent.Tx, mailboxID string) error {
 }
 
 func attachInTx(ctx context.Context, client *ent.Client, params Attach) (*ent.MailboxMessage, error) {
-	uid, err := allocateFolderUID(ctx, client, params.FolderID)
+	if err := addUsedBytes(ctx, client, params.MailboxID, params.SizeBytes, params.EnforceQuota); err != nil {
+		return nil, err
+	}
+	uid, seq, err := allocateFolderUID(ctx, client, params.FolderID)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +129,7 @@ func attachInTx(ctx context.Context, client *ent.Client, params Attach) (*ent.Ma
 		SetMailboxID(params.MailboxID).
 		SetMessageID(params.MessageID).
 		SetFolderID(params.FolderID).
-		SetUID(uid).
+		SetUID(uid).SetModSeq(seq).
 		SetOriginalRcpt(params.OriginalRcpt).
 		SetBaseRcpt(params.BaseRcpt)
 	if params.PlusTag != "" {
@@ -143,9 +147,6 @@ func attachInTx(ctx context.Context, client *ent.Client, params Attach) (*ent.Ma
 	}
 	item, err := create.SetRead(params.Flags.Seen).SetAnswered(params.Flags.Answered).SetFlagged(params.Flags.Flagged).SetImapDeleted(params.Flags.Deleted).SetDraft(params.Flags.Draft).SetKeywords(keywords).Save(ctx)
 	if err != nil {
-		return nil, err
-	}
-	if err := addUsedBytes(ctx, client, params.MailboxID, params.SizeBytes, params.EnforceQuota); err != nil {
 		return nil, err
 	}
 	return item, nil
@@ -185,61 +186,59 @@ func addUsedBytes(ctx context.Context, client *ent.Client, mailboxID string, siz
 	return nil
 }
 
-func allocateFolderUID(ctx context.Context, client *ent.Client, folderID string) (uint32, error) {
-	updated, err := client.Folder.UpdateOneID(folderID).AddUIDNext(1).Save(ctx)
+func allocateFolderUID(ctx context.Context, client *ent.Client, folderID string) (uint32, int64, error) {
+	updated, err := client.Folder.UpdateOneID(folderID).AddUIDNext(1).AddHighestModSeq(1).Save(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return updated.UIDNext - 1, nil
+	return updated.UIDNext - 1, updated.HighestModSeq, nil
 }
 
-func allocateLabelUID(ctx context.Context, client *ent.Client, labelID string) (uint32, error) {
-	updated, err := client.Label.UpdateOneID(labelID).AddUIDNext(1).Save(ctx)
+func allocateLabelUID(ctx context.Context, client *ent.Client, labelID string) (uint32, int64, error) {
+	updated, err := client.Label.UpdateOneID(labelID).AddUIDNext(1).AddHighestModSeq(1).Save(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return updated.UIDNext - 1, nil
+	return updated.UIDNext - 1, updated.HighestModSeq, nil
 }
 
 func (s *Store) Move(ctx context.Context, item *ent.MailboxMessage, folderID string) (*ent.MailboxMessage, error) {
-	if item.FolderID == folderID && item.DeletedAt == nil {
-		return item, nil
-	}
-	tx, err := s.client.Tx(ctx)
-	if err != nil {
-		return nil, err
-	}
-	uid, err := allocateFolderUID(ctx, tx.Client(), folderID)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	restored := item.DeletedAt != nil
-	update := tx.Client().MailboxMessage.UpdateOneID(item.ID).SetFolderID(folderID).SetUID(uid).SetImapDeleted(false).ClearDeletedAt()
-	moved, err := update.Save(ctx)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	if restored {
-		size, err := messageSize(ctx, tx.Client(), item.MessageID)
+	var moved *ent.MailboxMessage
+	err := s.write(ctx, func(m *mailTx) error {
+		current, err := m.MailboxMessage.Get(ctx, item.ID)
 		if err != nil {
-			_ = tx.Rollback()
-			return nil, err
+			return err
 		}
-		if _, err := tx.Client().Mailbox.UpdateOneID(item.MailboxID).AddUsedBytes(size).Save(ctx); err != nil {
-			_ = tx.Rollback()
-			return nil, err
+		restored := current.DeletedAt != nil
+		if !restored && current.FolderID == folderID {
+			moved = current
+			return nil
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	if !restored {
-		s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: FolderContainer(item.FolderID), Kind: ChangeExpunge, UID: item.UID})
-	}
-	s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: FolderContainer(folderID), Kind: ChangeExists, UID: uid})
-	return moved, nil
+		if restored {
+			size, err := messageSize(ctx, m.Client, current.MessageID)
+			if err != nil {
+				return err
+			}
+			if err := addUsedBytes(ctx, m.Client, current.MailboxID, size, false); err != nil {
+				return err
+			}
+		} else {
+			if _, err := m.stamp(ctx, FolderContainer(current.FolderID), ChangeExpunge, []Change{{MailboxID: current.MailboxID, UID: current.UID}}); err != nil {
+				return err
+			}
+		}
+		uid, seq, err := allocateFolderUID(ctx, m.Client, folderID)
+		if err != nil {
+			return err
+		}
+		moved, err = m.MailboxMessage.UpdateOneID(current.ID).SetFolderID(folderID).SetUID(uid).SetModSeq(seq).SetImapDeleted(false).ClearDeletedAt().Save(ctx)
+		if err != nil {
+			return err
+		}
+		m.changes = append(m.changes, Change{MailboxID: current.MailboxID, Container: FolderContainer(folderID), UID: uid, Kind: ChangeExists})
+		return m.moveLabels(ctx, current, restored)
+	}, item.MailboxID)
+	return moved, err
 }
 
 func (s *Store) MoveToFolderName(ctx context.Context, item *ent.MailboxMessage, name string) (*ent.MailboxMessage, error) {
@@ -251,35 +250,7 @@ func (s *Store) MoveToFolderName(ctx context.Context, item *ent.MailboxMessage, 
 }
 
 func (s *Store) SoftDelete(ctx context.Context, item *ent.MailboxMessage) error {
-	if item.DeletedAt != nil {
-		return nil
-	}
-	tx, err := s.client.Tx(ctx)
-	if err != nil {
-		return err
-	}
-	if err := softDeleteInTx(ctx, tx.Client(), item); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: FolderContainer(item.FolderID), Kind: ChangeExpunge, UID: item.UID})
-	return nil
-}
-
-func softDeleteInTx(ctx context.Context, client *ent.Client, item *ent.MailboxMessage) error {
-	n, err := client.MailboxMessage.Update().Where(mailboxmessage.IDEQ(item.ID), mailboxmessage.DeletedAtIsNil()).SetDeletedAt(time.Now()).Save(ctx)
-	if err != nil || n == 0 {
-		return err
-	}
-	size, err := messageSize(ctx, client, item.MessageID)
-	if err != nil {
-		return err
-	}
-	_, err = client.Mailbox.UpdateOneID(item.MailboxID).AddUsedBytes(-size).Save(ctx)
-	return err
+	return s.SoftDeleteMany(ctx, []*ent.MailboxMessage{item})
 }
 
 func (s *Store) SoftDeleteMany(ctx context.Context, items []*ent.MailboxMessage) error {
@@ -303,23 +274,18 @@ func (s *Store) SoftDeleteMany(ctx context.Context, items []*ent.MailboxMessage)
 }
 
 func (s *Store) Replace(ctx context.Context, old *ent.MailboxMessage, params Attach) (*ent.MailboxMessage, error) {
-	tx, err := s.client.Tx(ctx)
+	var item *ent.MailboxMessage
+	err := s.write(ctx, func(m *mailTx) error {
+		if err := m.softDelete(ctx, old.MailboxID, []string{old.ID}); err != nil {
+			return err
+		}
+		var err error
+		item, err = attachInTx(ctx, m.Client, params)
+		return err
+	}, old.MailboxID, params.MailboxID)
 	if err != nil {
 		return nil, err
 	}
-	if err := softDeleteInTx(ctx, tx.Client(), old); err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	item, err := attachInTx(ctx, tx.Client(), params)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	s.notifier.Publish(ctx, Change{MailboxID: old.MailboxID, Container: FolderContainer(old.FolderID), Kind: ChangeExpunge, UID: old.UID})
 	s.NotifyAttached(ctx, params, item)
 	return item, nil
 }
@@ -329,60 +295,59 @@ func (s *Store) softDeleteBatch(ctx context.Context, mailboxID string, items []*
 	for _, item := range items {
 		ids = append(ids, item.ID)
 	}
-	tx, err := s.client.Tx(ctx)
+	return s.write(ctx, func(m *mailTx) error {
+		for batch := range slices.Chunk(ids, batchSize) {
+			if err := m.softDelete(ctx, mailboxID, batch); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, mailboxID)
+}
+
+func (m *mailTx) softDelete(ctx context.Context, mailboxID string, ids []string) error {
+	live, err := m.MailboxMessage.Query().Where(mailboxmessage.MailboxIDEQ(mailboxID), mailboxmessage.IDIn(ids...), mailboxmessage.DeletedAtIsNil()).
+		Select(mailboxmessage.FieldID, mailboxmessage.FieldMailboxID, mailboxmessage.FieldFolderID, mailboxmessage.FieldMessageID, mailboxmessage.FieldUID).All(ctx)
+	if err != nil || len(live) == 0 {
+		return err
+	}
+	links, err := m.MailboxMessageLabel.Query().Where(mailboxmessagelabel.MailboxMessageIDIn(ids...)).All(ctx)
 	if err != nil {
 		return err
 	}
-	if err := softDeleteBatchInTx(ctx, tx.Client(), mailboxID, ids); err != nil {
-		_ = tx.Rollback()
+	items := map[string]*ent.MailboxMessage{}
+	groups := map[string][]string{}
+	var messageIDs []string
+	for _, item := range live {
+		items[item.ID] = item
+		groups[item.FolderID] = append(groups[item.FolderID], item.ID)
+		messageIDs = append(messageIDs, item.MessageID)
+	}
+	for id, group := range groups {
+		var events []Change
+		for _, itemID := range group {
+			events = append(events, Change{MailboxID: mailboxID, UID: items[itemID].UID})
+		}
+		seq, err := m.stamp(ctx, FolderContainer(id), ChangeExpunge, events)
+		if err != nil {
+			return err
+		}
+		if err := m.MailboxMessage.Update().Where(mailboxmessage.IDIn(group...)).SetDeletedAt(time.Now()).SetModSeq(seq).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	if err := m.stampLabels(ctx, links, items, ChangeExpunge); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	sizes, err := messageSizes(ctx, m.Client, messageIDs)
+	if err != nil {
 		return err
 	}
-	for _, item := range items {
-		s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: FolderContainer(item.FolderID), Kind: ChangeExpunge, UID: item.UID})
-	}
-	return nil
-}
-
-func softDeleteBatchInTx(ctx context.Context, client *ent.Client, mailboxID string, ids []string) error {
-	now := time.Now()
 	var freed int64
-	for start := 0; start < len(ids); start += batchSize {
-		chunk := ids[start:min(start+batchSize, len(ids))]
-		live, err := client.MailboxMessage.Query().
-			Where(mailboxmessage.IDIn(chunk...), mailboxmessage.DeletedAtIsNil()).
-			Select(mailboxmessage.FieldID, mailboxmessage.FieldMessageID).
-			All(ctx)
-		if err != nil {
-			return err
-		}
-		if len(live) == 0 {
-			continue
-		}
-		liveIDs := make([]string, 0, len(live))
-		messageIDs := make([]string, 0, len(live))
-		for _, item := range live {
-			liveIDs = append(liveIDs, item.ID)
-			messageIDs = append(messageIDs, item.MessageID)
-		}
-		if _, err := client.MailboxMessage.Update().Where(mailboxmessage.IDIn(liveIDs...), mailboxmessage.DeletedAtIsNil()).SetDeletedAt(now).Save(ctx); err != nil {
-			return err
-		}
-		sizes, err := messageSizes(ctx, client, messageIDs)
-		if err != nil {
-			return err
-		}
-		for _, id := range messageIDs {
-			freed += sizes[id]
-		}
+	for _, id := range messageIDs {
+		freed += sizes[id]
 	}
-	if freed == 0 {
-		return nil
-	}
-	_, err := client.Mailbox.UpdateOneID(mailboxID).AddUsedBytes(-freed).Save(ctx)
-	return err
+	return m.Mailbox.UpdateOneID(mailboxID).AddUsedBytes(-freed).Exec(ctx)
 }
 
 const batchSize = 500
@@ -413,65 +378,47 @@ func messageSizes(ctx context.Context, client *ent.Client, messageIDs []string) 
 }
 
 func (s *Store) SetFlags(ctx context.Context, item *ent.MailboxMessage, flags Flags) (*ent.MailboxMessage, error) {
-	updated, err := applyFlags(s.client.MailboxMessage.UpdateOneID(item.ID), flags).Save(ctx)
-	if err != nil {
-		return nil, err
-	}
-	s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: FolderContainer(item.FolderID), Kind: ChangeFlags, UID: updated.UID, Flags: flags.List()})
-	s.publishLabelFlagChanges(ctx, updated, flags)
-	return updated, nil
+	return s.UpdateFlags(ctx, item, func(f *Flags) { *f = flags })
 }
 
 func (s *Store) UpdateFlags(ctx context.Context, item *ent.MailboxMessage, change func(*Flags)) (*ent.MailboxMessage, error) {
-	tx, err := s.client.Tx(ctx)
+	results, err := s.ChangeMessageFlags(ctx, item.MailboxID, []string{item.ID}, FlagCondition{}, change)
 	if err != nil {
 		return nil, err
 	}
-	if err := LockMailbox(ctx, tx, item.MailboxID); err != nil {
-		_ = tx.Rollback()
-		return nil, err
+	if result, ok := results[item.ID]; ok {
+		return result.Item.Unwrap(), nil
 	}
-	current, err := tx.Client().MailboxMessage.Get(ctx, item.ID)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	flags := FlagsOf(current)
-	change(&flags)
-	updated, err := applyFlags(tx.Client().MailboxMessage.UpdateOneID(item.ID), flags).Save(ctx)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	s.notifier.Publish(ctx, Change{MailboxID: updated.MailboxID, Container: FolderContainer(updated.FolderID), Kind: ChangeFlags, UID: updated.UID, Flags: flags.List()})
-	s.publishLabelFlagChanges(ctx, updated, flags)
-	return updated, nil
+	return s.client.MailboxMessage.Query().Where(mailboxmessage.IDEQ(item.ID), mailboxmessage.DeletedAtIsNil()).Only(ctx)
 }
 
 func (s *Store) CopyToFolder(ctx context.Context, item *ent.MailboxMessage, target *ent.Folder, removeSource bool) (*ent.MailboxMessage, error) {
-	tx, err := s.client.Tx(ctx)
+	var copied *ent.MailboxMessage
+	err := s.write(ctx, func(m *mailTx) error {
+		current, err := m.MailboxMessage.Get(ctx, item.ID)
+		if err != nil {
+			return err
+		}
+		copied, err = copyToFolderInTx(ctx, m.Client, current, target)
+		if err != nil {
+			return err
+		}
+		if err := m.moveLabels(ctx, copied, true); err != nil {
+			return err
+		}
+		if removeSource {
+			return m.softDelete(ctx, current.MailboxID, []string{current.ID})
+		}
+		return nil
+	}, item.MailboxID, target.MailboxID)
 	if err != nil {
 		return nil, err
-	}
-	copied, err := copyToFolderInTx(ctx, tx.Client(), item, target, removeSource)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	if removeSource && item.DeletedAt == nil {
-		s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: FolderContainer(item.FolderID), Kind: ChangeExpunge, UID: item.UID})
 	}
 	s.notifier.Publish(ctx, Change{MailboxID: copied.MailboxID, Container: FolderContainer(copied.FolderID), Kind: ChangeExists, UID: copied.UID})
 	return copied, nil
 }
 
-func copyToFolderInTx(ctx context.Context, client *ent.Client, item *ent.MailboxMessage, target *ent.Folder, removeSource bool) (*ent.MailboxMessage, error) {
+func copyToFolderInTx(ctx context.Context, client *ent.Client, item *ent.MailboxMessage, target *ent.Folder) (*ent.MailboxMessage, error) {
 	size, err := messageSize(ctx, client, item.MessageID)
 	if err != nil {
 		return nil, err
@@ -500,20 +447,15 @@ func copyToFolderInTx(ctx context.Context, client *ent.Client, item *ent.Mailbox
 	if err != nil {
 		return nil, err
 	}
-	if removeSource {
-		if err := softDeleteInTx(ctx, client, item); err != nil {
-			return nil, err
-		}
-	}
 	return copied, nil
 }
 
 func reviveInTx(ctx context.Context, client *ent.Client, item *ent.MailboxMessage, folderID string, flags Flags, size int64) (*ent.MailboxMessage, error) {
-	uid, err := allocateFolderUID(ctx, client, folderID)
+	uid, seq, err := allocateFolderUID(ctx, client, folderID)
 	if err != nil {
 		return nil, err
 	}
-	revived, err := applyFlags(client.MailboxMessage.UpdateOneID(item.ID).SetFolderID(folderID).SetUID(uid).ClearDeletedAt(), flags).Save(ctx)
+	revived, err := applyFlags(client.MailboxMessage.UpdateOneID(item.ID).SetFolderID(folderID).SetUID(uid).SetModSeq(seq).ClearDeletedAt(), flags).Save(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -523,102 +465,63 @@ func reviveInTx(ctx context.Context, client *ent.Client, item *ent.MailboxMessag
 	return revived, nil
 }
 
-// SetFlagsMany applies the same flags to every item with a single UPDATE per batch.
 func (s *Store) SetFlagsMany(ctx context.Context, items []*ent.MailboxMessage, flags Flags) error {
-	if len(items) == 0 {
-		return nil
-	}
-	keywords := flags.Keywords
-	if keywords == nil {
-		keywords = []string{}
-	}
-	ids := make([]string, 0, len(items))
+	groups := map[string][]string{}
 	for _, item := range items {
-		ids = append(ids, item.ID)
+		groups[item.MailboxID] = append(groups[item.MailboxID], item.ID)
 	}
-	for start := 0; start < len(ids); start += batchSize {
-		chunk := ids[start:min(start+batchSize, len(ids))]
-		if _, err := s.client.MailboxMessage.Update().
-			Where(mailboxmessage.IDIn(chunk...)).
-			SetRead(flags.Seen).SetAnswered(flags.Answered).SetFlagged(flags.Flagged).SetImapDeleted(flags.Deleted).SetDraft(flags.Draft).SetKeywords(keywords).
-			Save(ctx); err != nil {
+	for mailboxID, ids := range groups {
+		if _, err := s.ChangeMessageFlags(ctx, mailboxID, ids, FlagCondition{}, func(f *Flags) { *f = flags }); err != nil {
 			return err
 		}
 	}
-	byID := make(map[string]*ent.MailboxMessage, len(items))
-	for _, item := range items {
-		byID[item.ID] = item
-		s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: FolderContainer(item.FolderID), Kind: ChangeFlags, UID: item.UID, Flags: flags.List()})
-	}
-	for start := 0; start < len(ids); start += batchSize {
-		chunk := ids[start:min(start+batchSize, len(ids))]
-		links, err := s.client.MailboxMessageLabel.Query().Where(mailboxmessagelabel.MailboxMessageIDIn(chunk...)).All(ctx)
-		if err != nil {
-			return nil
-		}
-		for _, link := range links {
-			item := byID[link.MailboxMessageID]
-			s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: LabelContainer(link.LabelID), Kind: ChangeFlags, UID: link.UID, Flags: flags.List()})
-		}
-	}
 	return nil
-}
-
-func (s *Store) publishLabelFlagChanges(ctx context.Context, item *ent.MailboxMessage, flags Flags) {
-	links, err := s.client.MailboxMessageLabel.Query().Where(mailboxmessagelabel.MailboxMessageIDEQ(item.ID)).All(ctx)
-	if err != nil {
-		return
-	}
-	for _, link := range links {
-		s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: LabelContainer(link.LabelID), Kind: ChangeFlags, UID: link.UID, Flags: flags.List()})
-	}
 }
 
 func (s *Store) AddLabel(ctx context.Context, item *ent.MailboxMessage, labelID string) (*ent.MailboxMessageLabel, error) {
-	existing, err := s.client.MailboxMessageLabel.Query().Where(mailboxmessagelabel.MailboxMessageIDEQ(item.ID), mailboxmessagelabel.LabelIDEQ(labelID)).First(ctx)
-	if err == nil {
-		return existing, nil
-	}
-	if !ent.IsNotFound(err) {
-		return nil, err
-	}
-	tx, err := s.client.Tx(ctx)
-	if err != nil {
-		return nil, err
-	}
-	uid, err := allocateLabelUID(ctx, tx.Client(), labelID)
-	if err != nil {
-		_ = tx.Rollback()
-		return nil, err
-	}
-	link, err := tx.Client().MailboxMessageLabel.Create().SetMailboxMessageID(item.ID).SetLabelID(labelID).SetUID(uid).Save(ctx)
-	if err != nil {
-		_ = tx.Rollback()
-		if ent.IsConstraintError(err) {
-			return s.client.MailboxMessageLabel.Query().Where(mailboxmessagelabel.MailboxMessageIDEQ(item.ID), mailboxmessagelabel.LabelIDEQ(labelID)).Only(ctx)
+	var link *ent.MailboxMessageLabel
+	err := s.write(ctx, func(m *mailTx) error {
+		if _, err := m.MailboxMessage.Query().Where(mailboxmessage.IDEQ(item.ID), mailboxmessage.DeletedAtIsNil()).OnlyID(ctx); err != nil {
+			return err
 		}
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: LabelContainer(labelID), Kind: ChangeExists, UID: uid})
-	return link, nil
+		var err error
+		link, err = m.MailboxMessageLabel.Query().Where(mailboxmessagelabel.MailboxMessageIDEQ(item.ID), mailboxmessagelabel.LabelIDEQ(labelID)).Only(ctx)
+		if !ent.IsNotFound(err) {
+			return err
+		}
+		uid, seq, err := allocateLabelUID(ctx, m.Client, labelID)
+		if err != nil {
+			return err
+		}
+		link, err = m.MailboxMessageLabel.Create().SetMailboxMessageID(item.ID).SetLabelID(labelID).SetUID(uid).SetModSeq(seq).Save(ctx)
+		if err != nil {
+			return err
+		}
+		m.changes = append(m.changes, Change{MailboxID: item.MailboxID, Container: LabelContainer(labelID), Kind: ChangeExists, UID: uid})
+		return nil
+	}, item.MailboxID)
+	return link, err
 }
 
 func (s *Store) RemoveLabel(ctx context.Context, item *ent.MailboxMessage, labelID string) error {
-	link, err := s.client.MailboxMessageLabel.Query().Where(mailboxmessagelabel.MailboxMessageIDEQ(item.ID), mailboxmessagelabel.LabelIDEQ(labelID)).Only(ctx)
-	if err != nil {
+	return s.write(ctx, func(m *mailTx) error {
+		link, err := m.MailboxMessageLabel.Query().Where(mailboxmessagelabel.MailboxMessageIDEQ(item.ID), mailboxmessagelabel.LabelIDEQ(labelID)).Only(ctx)
 		if ent.IsNotFound(err) {
 			return nil
 		}
+		if err != nil {
+			return err
+		}
+		if err := m.MailboxMessageLabel.DeleteOneID(link.ID).Exec(ctx); err != nil {
+			return err
+		}
+		current, err := m.MailboxMessage.Get(ctx, item.ID)
+		if err != nil || current.DeletedAt != nil {
+			return err
+		}
+		_, err = m.stamp(ctx, LabelContainer(labelID), ChangeExpunge, []Change{{MailboxID: item.MailboxID, UID: link.UID}})
 		return err
-	}
-	if err := s.client.MailboxMessageLabel.DeleteOneID(link.ID).Exec(ctx); err != nil && !ent.IsNotFound(err) {
-		return err
-	}
-	s.notifier.Publish(ctx, Change{MailboxID: item.MailboxID, Container: LabelContainer(labelID), Kind: ChangeExpunge, UID: link.UID})
-	return nil
+	}, item.MailboxID)
 }
 
 func (s *Store) LabelByName(ctx context.Context, mailboxID string, name string) (*ent.Label, error) {

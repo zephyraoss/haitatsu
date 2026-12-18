@@ -49,6 +49,20 @@ func (_c *MailboxMessageLabelCreate) SetNillableUID(v *uint32) *MailboxMessageLa
 	return _c
 }
 
+// SetModSeq sets the "mod_seq" field.
+func (_c *MailboxMessageLabelCreate) SetModSeq(v int64) *MailboxMessageLabelCreate {
+	_c.mutation.SetModSeq(v)
+	return _c
+}
+
+// SetNillableModSeq sets the "mod_seq" field if the given value is not nil.
+func (_c *MailboxMessageLabelCreate) SetNillableModSeq(v *int64) *MailboxMessageLabelCreate {
+	if v != nil {
+		_c.SetModSeq(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *MailboxMessageLabelCreate) SetCreatedAt(v time.Time) *MailboxMessageLabelCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -116,6 +130,10 @@ func (_c *MailboxMessageLabelCreate) defaults() {
 		v := mailboxmessagelabel.DefaultUID
 		_c.mutation.SetUID(v)
 	}
+	if _, ok := _c.mutation.ModSeq(); !ok {
+		v := mailboxmessagelabel.DefaultModSeq
+		_c.mutation.SetModSeq(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := mailboxmessagelabel.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -136,6 +154,9 @@ func (_c *MailboxMessageLabelCreate) check() error {
 	}
 	if _, ok := _c.mutation.UID(); !ok {
 		return &ValidationError{Name: "uid", err: errors.New(`ent: missing required field "MailboxMessageLabel.uid"`)}
+	}
+	if _, ok := _c.mutation.ModSeq(); !ok {
+		return &ValidationError{Name: "mod_seq", err: errors.New(`ent: missing required field "MailboxMessageLabel.mod_seq"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "MailboxMessageLabel.created_at"`)}
@@ -187,6 +208,10 @@ func (_c *MailboxMessageLabelCreate) createSpec() (*MailboxMessageLabel, *sqlgra
 	if value, ok := _c.mutation.UID(); ok {
 		_spec.SetField(mailboxmessagelabel.FieldUID, field.TypeUint32, value)
 		_node.UID = value
+	}
+	if value, ok := _c.mutation.ModSeq(); ok {
+		_spec.SetField(mailboxmessagelabel.FieldModSeq, field.TypeInt64, value)
+		_node.ModSeq = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(mailboxmessagelabel.FieldCreatedAt, field.TypeTime, value)
@@ -283,6 +308,24 @@ func (u *MailboxMessageLabelUpsert) UpdateUID() *MailboxMessageLabelUpsert {
 // AddUID adds v to the "uid" field.
 func (u *MailboxMessageLabelUpsert) AddUID(v uint32) *MailboxMessageLabelUpsert {
 	u.Add(mailboxmessagelabel.FieldUID, v)
+	return u
+}
+
+// SetModSeq sets the "mod_seq" field.
+func (u *MailboxMessageLabelUpsert) SetModSeq(v int64) *MailboxMessageLabelUpsert {
+	u.Set(mailboxmessagelabel.FieldModSeq, v)
+	return u
+}
+
+// UpdateModSeq sets the "mod_seq" field to the value that was provided on create.
+func (u *MailboxMessageLabelUpsert) UpdateModSeq() *MailboxMessageLabelUpsert {
+	u.SetExcluded(mailboxmessagelabel.FieldModSeq)
+	return u
+}
+
+// AddModSeq adds v to the "mod_seq" field.
+func (u *MailboxMessageLabelUpsert) AddModSeq(v int64) *MailboxMessageLabelUpsert {
+	u.Add(mailboxmessagelabel.FieldModSeq, v)
 	return u
 }
 
@@ -383,6 +426,27 @@ func (u *MailboxMessageLabelUpsertOne) AddUID(v uint32) *MailboxMessageLabelUpse
 func (u *MailboxMessageLabelUpsertOne) UpdateUID() *MailboxMessageLabelUpsertOne {
 	return u.Update(func(s *MailboxMessageLabelUpsert) {
 		s.UpdateUID()
+	})
+}
+
+// SetModSeq sets the "mod_seq" field.
+func (u *MailboxMessageLabelUpsertOne) SetModSeq(v int64) *MailboxMessageLabelUpsertOne {
+	return u.Update(func(s *MailboxMessageLabelUpsert) {
+		s.SetModSeq(v)
+	})
+}
+
+// AddModSeq adds v to the "mod_seq" field.
+func (u *MailboxMessageLabelUpsertOne) AddModSeq(v int64) *MailboxMessageLabelUpsertOne {
+	return u.Update(func(s *MailboxMessageLabelUpsert) {
+		s.AddModSeq(v)
+	})
+}
+
+// UpdateModSeq sets the "mod_seq" field to the value that was provided on create.
+func (u *MailboxMessageLabelUpsertOne) UpdateModSeq() *MailboxMessageLabelUpsertOne {
+	return u.Update(func(s *MailboxMessageLabelUpsert) {
+		s.UpdateModSeq()
 	})
 }
 
@@ -650,6 +714,27 @@ func (u *MailboxMessageLabelUpsertBulk) AddUID(v uint32) *MailboxMessageLabelUps
 func (u *MailboxMessageLabelUpsertBulk) UpdateUID() *MailboxMessageLabelUpsertBulk {
 	return u.Update(func(s *MailboxMessageLabelUpsert) {
 		s.UpdateUID()
+	})
+}
+
+// SetModSeq sets the "mod_seq" field.
+func (u *MailboxMessageLabelUpsertBulk) SetModSeq(v int64) *MailboxMessageLabelUpsertBulk {
+	return u.Update(func(s *MailboxMessageLabelUpsert) {
+		s.SetModSeq(v)
+	})
+}
+
+// AddModSeq adds v to the "mod_seq" field.
+func (u *MailboxMessageLabelUpsertBulk) AddModSeq(v int64) *MailboxMessageLabelUpsertBulk {
+	return u.Update(func(s *MailboxMessageLabelUpsert) {
+		s.AddModSeq(v)
+	})
+}
+
+// UpdateModSeq sets the "mod_seq" field to the value that was provided on create.
+func (u *MailboxMessageLabelUpsertBulk) UpdateModSeq() *MailboxMessageLabelUpsertBulk {
+	return u.Update(func(s *MailboxMessageLabelUpsert) {
+		s.UpdateModSeq()
 	})
 }
 

@@ -8,12 +8,33 @@ import (
 	"github.com/emersion/go-imap/v2/internal/imapwire"
 )
 
-func (c *Conn) handleStore(dec *imapwire.Decoder, numKind NumKind) error {
+func (c *Conn) handleStore(dec *imapwire.Decoder, numKind NumKind, code *imap.ResponseCode) error {
 	var (
 		numSet imap.NumSet
 		item   string
 	)
-	if !dec.ExpectSP() || !dec.ExpectNumSet(numKind.wire(), &numSet) || !dec.ExpectSP() || !dec.ExpectAtom(&item) || !dec.ExpectSP() {
+	if !dec.ExpectSP() || !dec.ExpectNumSet(numKind.wire(), &numSet) || !dec.ExpectSP() {
+		return dec.Err()
+	}
+	var options imap.StoreOptions
+	if dec.Special('(') {
+		var modifier string
+		if !dec.ExpectAtom(&modifier) {
+			return dec.Err()
+		}
+		if !strings.EqualFold(modifier, "UNCHANGEDSINCE") {
+			return newClientBugError("Unknown STORE modifier")
+		}
+		n, err := readModSeq(dec, true)
+		if err != nil {
+			return err
+		}
+		options.UnchangedSince, options.UnchangedSinceSet = n, true
+		if !dec.ExpectSpecial(')') || !dec.ExpectSP() {
+			return dec.Err()
+		}
+	}
+	if !dec.ExpectAtom(&item) || !dec.ExpectSP() {
 		return dec.Err()
 	}
 	var flags []imap.Flag
@@ -68,11 +89,19 @@ func (c *Conn) handleStore(dec *imapwire.Decoder, numKind NumKind) error {
 		return err
 	}
 
+	if options.UnchangedSinceSet {
+		if err := c.enableCondStore(); err != nil {
+			return err
+		}
+	}
 	w := &FetchWriter{conn: c}
-	options := imap.StoreOptions{}
-	return c.session.Store(w, numSet, &imap.StoreFlags{
+	err = c.session.Store(w, numSet, &imap.StoreFlags{
 		Op:     op,
 		Silent: silent,
 		Flags:  flags,
 	}, &options)
+	if w.Modified != nil && !isNumSetEmpty(w.Modified) {
+		*code = imap.ResponseCode("MODIFIED " + w.Modified.String())
+	}
+	return err
 }

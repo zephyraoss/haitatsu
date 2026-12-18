@@ -265,6 +265,37 @@ var (
 			},
 		},
 	}
+	// ExpungesColumns holds the columns for the "expunges" table.
+	ExpungesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true},
+		{Name: "container", Type: field.TypeString},
+		{Name: "uid", Type: field.TypeUint32},
+		{Name: "mod_seq", Type: field.TypeInt64},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// ExpungesTable holds the schema information for the "expunges" table.
+	ExpungesTable = &schema.Table{
+		Name:       "expunges",
+		Columns:    ExpungesColumns,
+		PrimaryKey: []*schema.Column{ExpungesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "expunge_container_uid",
+				Unique:  true,
+				Columns: []*schema.Column{ExpungesColumns[1], ExpungesColumns[2]},
+			},
+			{
+				Name:    "expunge_container_mod_seq",
+				Unique:  false,
+				Columns: []*schema.Column{ExpungesColumns[1], ExpungesColumns[3]},
+			},
+			{
+				Name:    "expunge_created_at",
+				Unique:  false,
+				Columns: []*schema.Column{ExpungesColumns[4]},
+			},
+		},
+	}
 	// FoldersColumns holds the columns for the "folders" table.
 	FoldersColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true},
@@ -273,6 +304,8 @@ var (
 		{Name: "system", Type: field.TypeBool, Default: false},
 		{Name: "uid_validity", Type: field.TypeUint32, Default: 1},
 		{Name: "uid_next", Type: field.TypeUint32, Default: 1},
+		{Name: "highest_mod_seq", Type: field.TypeInt64, Default: 1},
+		{Name: "mod_seq_floor", Type: field.TypeInt64, Default: 1},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 	}
@@ -338,6 +371,8 @@ var (
 		{Name: "name", Type: field.TypeString},
 		{Name: "uid_validity", Type: field.TypeUint32, Default: 1},
 		{Name: "uid_next", Type: field.TypeUint32, Default: 1},
+		{Name: "highest_mod_seq", Type: field.TypeInt64, Default: 1},
+		{Name: "mod_seq_floor", Type: field.TypeInt64, Default: 1},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 	}
@@ -392,6 +427,7 @@ var (
 		{Name: "message_id", Type: field.TypeString},
 		{Name: "folder_id", Type: field.TypeString},
 		{Name: "uid", Type: field.TypeUint32, Default: 0},
+		{Name: "mod_seq", Type: field.TypeInt64, Default: 1},
 		{Name: "original_rcpt", Type: field.TypeString},
 		{Name: "base_rcpt", Type: field.TypeString},
 		{Name: "plus_tag", Type: field.TypeString, Nullable: true},
@@ -428,6 +464,11 @@ var (
 				Columns: []*schema.Column{MailboxMessagesColumns[3], MailboxMessagesColumns[4]},
 			},
 			{
+				Name:    "mailboxmessage_folder_id_mod_seq",
+				Unique:  false,
+				Columns: []*schema.Column{MailboxMessagesColumns[3], MailboxMessagesColumns[5]},
+			},
+			{
 				Name:    "mailboxmessage_message_id",
 				Unique:  false,
 				Columns: []*schema.Column{MailboxMessagesColumns[2]},
@@ -435,7 +476,7 @@ var (
 			{
 				Name:    "mailboxmessage_deleted_at",
 				Unique:  false,
-				Columns: []*schema.Column{MailboxMessagesColumns[17]},
+				Columns: []*schema.Column{MailboxMessagesColumns[18]},
 			},
 		},
 	}
@@ -445,6 +486,7 @@ var (
 		{Name: "mailbox_message_id", Type: field.TypeString},
 		{Name: "label_id", Type: field.TypeString},
 		{Name: "uid", Type: field.TypeUint32, Default: 0},
+		{Name: "mod_seq", Type: field.TypeInt64, Default: 1},
 		{Name: "created_at", Type: field.TypeTime},
 	}
 	// MailboxMessageLabelsTable holds the schema information for the "mailbox_message_labels" table.
@@ -462,6 +504,11 @@ var (
 				Name:    "mailboxmessagelabel_label_id_uid",
 				Unique:  false,
 				Columns: []*schema.Column{MailboxMessageLabelsColumns[2], MailboxMessageLabelsColumns[3]},
+			},
+			{
+				Name:    "mailboxmessagelabel_label_id_mod_seq",
+				Unique:  false,
+				Columns: []*schema.Column{MailboxMessageLabelsColumns[2], MailboxMessageLabelsColumns[4]},
 			},
 			{
 				Name:    "mailboxmessagelabel_label_id",
@@ -748,6 +795,7 @@ var (
 		DkimKeysTable,
 		EventLogsTable,
 		ExportJobsTable,
+		ExpungesTable,
 		FoldersTable,
 		ImportJobsTable,
 		LabelsTable,

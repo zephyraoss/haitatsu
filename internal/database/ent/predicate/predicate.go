@@ -27,6 +27,9 @@ type EventLog func(*sql.Selector)
 // ExportJob is the predicate function for exportjob builders.
 type ExportJob func(*sql.Selector)
 
+// Expunge is the predicate function for expunge builders.
+type Expunge func(*sql.Selector)
+
 // Folder is the predicate function for folder builders.
 type Folder func(*sql.Selector)
 

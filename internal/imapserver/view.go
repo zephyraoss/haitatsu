@@ -1,6 +1,7 @@
 package imapserver
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -9,6 +10,7 @@ import (
 	goimapserver "github.com/emersion/go-imap/v2/imapserver"
 
 	"github.com/zephyraoss/haitatsu/internal/database/ent"
+	"github.com/zephyraoss/haitatsu/internal/database/ent/expunge"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/mailboxmessage"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/mailboxmessagelabel"
 	"github.com/zephyraoss/haitatsu/internal/mailstore"
@@ -27,8 +29,23 @@ type container struct {
 
 func (c container) isLabel() bool { return c.label != nil }
 
+func (c container) highest() uint64 {
+	if c.isLabel() {
+		return uint64(c.label.HighestModSeq)
+	}
+	return uint64(c.folder.HighestModSeq)
+}
+
+func (c container) floor() uint64 {
+	if c.isLabel() {
+		return uint64(c.label.ModSeqFloor)
+	}
+	return uint64(c.folder.ModSeqFloor)
+}
+
 type entry struct {
 	uid       uint32
+	modSeq    uint64
 	itemID    string
 	messageID string
 	flags     mailstore.Flags
@@ -36,30 +53,18 @@ type entry struct {
 }
 
 type view struct {
-	container     container
-	entries       []entry
-	lastSync      time.Time
-	changes       <-chan mailstore.Change
-	cancel        func()
-	pendingGone   bool
-	pendingExists bool
-	pendingFlags  bool
+	container        container
+	entries          []entry
+	lastSync         time.Time
+	changes          <-chan mailstore.Change
+	cancel           func()
+	pendingGoneSince uint64
+	pendingExists    bool
+	pendingFlags     map[uint32]bool
 }
 
-func (v *view) seqOf(uid uint32) uint32 {
-	for index, item := range v.entries {
-		if item.uid == uid {
-			return uint32(index + 1)
-		}
-	}
-	return 0
-}
-
-func (v *view) maxUID() uint32 {
-	if len(v.entries) == 0 {
-		return 0
-	}
-	return v.entries[len(v.entries)-1].uid
+func (v *view) index(uid uint32) (int, bool) {
+	return slices.BinarySearchFunc(v.entries, uid, func(item entry, uid uint32) int { return cmp.Compare(item.uid, uid) })
 }
 
 func (v *view) selected(numSet imap.NumSet) []int {
@@ -100,29 +105,39 @@ func (v *view) drainChanges() bool {
 	}
 }
 
-func (s *session) loadEntries(ctx context.Context, c container) ([]entry, error) {
+var entryFields = []string{mailboxmessage.FieldID, mailboxmessage.FieldUID, mailboxmessage.FieldMessageID,
+	mailboxmessage.FieldModSeq, mailboxmessage.FieldRead, mailboxmessage.FieldAnswered, mailboxmessage.FieldFlagged,
+	mailboxmessage.FieldImapDeleted, mailboxmessage.FieldDraft, mailboxmessage.FieldKeywords}
+
+func (s *session) loadEntries(ctx context.Context, c container, since uint64) ([]entry, error) {
 	if c.isLabel() {
-		return s.loadLabelEntries(ctx, c.label.ID)
+		return s.loadLabelEntries(ctx, c.label.ID, since)
 	}
-	items, err := s.client.MailboxMessage.Query().
-		Where(mailboxmessage.FolderIDEQ(c.folder.ID), mailboxmessage.DeletedAtIsNil()).
-		Order(mailboxmessage.ByUID()).
-		Select(mailboxmessage.FieldID, mailboxmessage.FieldUID, mailboxmessage.FieldMessageID,
-			mailboxmessage.FieldRead, mailboxmessage.FieldAnswered, mailboxmessage.FieldFlagged,
-			mailboxmessage.FieldImapDeleted, mailboxmessage.FieldDraft, mailboxmessage.FieldKeywords).
-		All(ctx)
+	q := s.client.MailboxMessage.Query().Where(mailboxmessage.FolderIDEQ(c.folder.ID), mailboxmessage.DeletedAtIsNil())
+	if since == 0 {
+		q.Order(mailboxmessage.ByUID())
+	} else {
+		q.Where(mailboxmessage.ModSeqGT(int64(since)))
+	}
+	items, err := q.Select(entryFields...).All(ctx)
 	if err != nil {
 		return nil, err
 	}
 	entries := make([]entry, 0, len(items))
 	for _, item := range items {
-		entries = append(entries, entry{uid: item.UID, itemID: item.ID, messageID: item.MessageID, flags: mailstore.FlagsOf(item)})
+		entries = append(entries, entry{uid: item.UID, modSeq: uint64(item.ModSeq), itemID: item.ID, messageID: item.MessageID, flags: mailstore.FlagsOf(item)})
 	}
 	return entries, nil
 }
 
-func (s *session) loadLabelEntries(ctx context.Context, labelID string) ([]entry, error) {
-	links, err := s.client.MailboxMessageLabel.Query().Where(mailboxmessagelabel.LabelIDEQ(labelID)).Order(mailboxmessagelabel.ByUID()).All(ctx)
+func (s *session) loadLabelEntries(ctx context.Context, labelID string, since uint64) ([]entry, error) {
+	q := s.client.MailboxMessageLabel.Query().Where(mailboxmessagelabel.LabelIDEQ(labelID))
+	if since == 0 {
+		q.Order(mailboxmessagelabel.ByUID())
+	} else {
+		q.Where(mailboxmessagelabel.ModSeqGT(int64(since)))
+	}
+	links, err := q.Select(mailboxmessagelabel.FieldMailboxMessageID, mailboxmessagelabel.FieldUID, mailboxmessagelabel.FieldModSeq).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +151,7 @@ func (s *session) loadLabelEntries(ctx context.Context, labelID string) ([]entry
 	items := map[string]*ent.MailboxMessage{}
 	for start := 0; start < len(ids); start += 500 {
 		end := min(start+500, len(ids))
-		batch, err := s.client.MailboxMessage.Query().Where(mailboxmessage.IDIn(ids[start:end]...), mailboxmessage.DeletedAtIsNil()).All(ctx)
+		batch, err := s.client.MailboxMessage.Query().Where(mailboxmessage.IDIn(ids[start:end]...), mailboxmessage.DeletedAtIsNil()).Select(entryFields...).All(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -150,21 +165,112 @@ func (s *session) loadLabelEntries(ctx context.Context, labelID string) ([]entry
 		if !ok {
 			continue
 		}
-		entries = append(entries, entry{uid: link.UID, itemID: item.ID, messageID: item.MessageID, flags: mailstore.FlagsOf(item)})
+		entries = append(entries, entry{uid: link.UID, modSeq: uint64(link.ModSeq), itemID: item.ID, messageID: item.MessageID, flags: mailstore.FlagsOf(item)})
 	}
 	return entries, nil
 }
 
 type updateWriter interface {
-	WriteExpunge(seqNum uint32) error
+	WriteRemoval(seqNum uint32, uid imap.UID) error
 	WriteNumMessages(n uint32) error
-	WriteMessageFlags(seqNum uint32, uid imap.UID, flags []imap.Flag) error
+	WriteMessageFlagsModSeq(seqNum uint32, uid imap.UID, flags []imap.Flag, modSeq uint64) error
 }
 
 type syncMode struct {
-	expunge bool
-	exists  bool
-	force   bool
+	expunge    bool
+	exists     bool
+	force      bool
+	deferFlags bool
+}
+
+func (s *session) currentContainer(ctx context.Context) (container, error) {
+	c := s.view.container
+	var err error
+	if c.isLabel() {
+		c.label, err = s.client.Label.Get(ctx, c.label.ID)
+		if err == nil {
+			c.uidNext = c.label.UIDNext
+		}
+	} else {
+		c.folder, err = s.client.Folder.Get(ctx, c.folder.ID)
+		if err == nil {
+			c.uidNext = c.folder.UIDNext
+		}
+	}
+	return c, err
+}
+
+func (s *session) expungedSince(ctx context.Context, since uint64) ([]*ent.Expunge, bool, error) {
+	rows, err := s.client.Expunge.Query().Where(expunge.ContainerEQ(s.view.container.key), expunge.ModSeqGT(int64(since))).Select(expunge.FieldUID).All(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	c, err := s.currentContainer(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	return rows, since >= c.floor(), nil
+}
+
+func (s *session) refresh(ctx context.Context, appendNew bool) error {
+	v := s.view
+	since := v.container.highest()
+	c, err := s.currentContainer(ctx)
+	if err != nil {
+		return err
+	}
+	if c.highest() == since {
+		return nil
+	}
+	removed, complete, err := s.expungedSince(ctx, since)
+	if err != nil {
+		return err
+	}
+	if !complete {
+		since = 0
+	}
+	fresh, err := s.loadEntries(ctx, c, since)
+	if err != nil {
+		return err
+	}
+	if since == 0 {
+		for i := range v.entries {
+			v.entries[i].gone = true
+		}
+	} else {
+		slices.SortFunc(fresh, func(a, b entry) int { return cmp.Compare(a.uid, b.uid) })
+	}
+	v.pendingExists = false
+	for _, item := range fresh {
+		i, ok := v.index(item.uid)
+		if !ok {
+			if appendNew {
+				v.entries = append(v.entries, item)
+			} else {
+				v.pendingExists = true
+			}
+			continue
+		}
+		if item.modSeq != v.entries[i].modSeq {
+			v.pendingFlags[item.uid] = true
+		}
+		v.entries[i] = item
+	}
+	for _, gone := range removed {
+		if i, ok := v.index(gone.UID); ok {
+			v.entries[i].gone = true
+			if v.pendingGoneSince == 0 {
+				v.pendingGoneSince = v.container.highest()
+			}
+		}
+	}
+	if since == 0 && v.pendingGoneSince == 0 && slices.ContainsFunc(v.entries, func(e entry) bool { return e.gone }) {
+		v.pendingGoneSince = v.container.highest()
+	}
+	if !v.pendingExists {
+		v.container = c
+	}
+	return nil
 }
 
 func (s *session) resync(ctx context.Context, w updateWriter, mode syncMode) error {
@@ -172,90 +278,59 @@ func (s *session) resync(ctx context.Context, w updateWriter, mode syncMode) err
 	if v == nil {
 		return nil
 	}
-	changed := v.drainChanges()
-	flushGone := mode.expunge && v.pendingGone
-	flushExists := mode.exists && v.pendingExists
-	flushFlags := w != nil && v.pendingFlags
-	if !changed && !mode.force && !flushGone && !flushExists && !flushFlags && time.Since(v.lastSync) < staleViewInterval {
-		return nil
+	before := len(v.entries)
+	if v.drainChanges() || mode.force || (mode.exists && v.pendingExists) || time.Since(v.lastSync) >= staleViewInterval {
+		if err := s.refresh(ctx, mode.exists && w != nil); err != nil {
+			return err
+		}
+		v.lastSync = time.Now()
 	}
-	fresh, err := s.loadEntries(ctx, v.container)
-	if err != nil {
-		return err
-	}
-	v.lastSync = time.Now()
-	freshByUID := make(map[uint32]entry, len(fresh))
-	for _, item := range fresh {
-		freshByUID[item.uid] = item
-	}
-	known := make(map[uint32]struct{}, len(v.entries))
-	next := make([]entry, 0, len(fresh))
-	pendingFlags := false
-	for _, old := range v.entries {
-		known[old.uid] = struct{}{}
-		current, ok := freshByUID[old.uid]
-		switch {
-		case ok:
-			if !flagsEqual(old.flags, current.flags) {
-				if w == nil {
-					current.flags = old.flags
-					pendingFlags = true
-				} else if err := w.WriteMessageFlags(uint32(len(next)+1), imap.UID(current.uid), imapFlags(current.flags)); err != nil {
+	appended := len(v.entries) > before
+	if v.pendingGoneSince != 0 && mode.expunge && w != nil {
+		live := v.entries[:0]
+		for _, item := range v.entries {
+			if item.gone {
+				if err := w.WriteRemoval(uint32(len(live)+1), imap.UID(item.uid)); err != nil {
 					return err
 				}
+				delete(v.pendingFlags, item.uid)
+				continue
 			}
-			next = append(next, current)
-		case mode.expunge:
-			if w != nil {
-				if err := w.WriteExpunge(uint32(len(next) + 1)); err != nil {
-					return err
-				}
-			}
-		default:
-			old.gone = true
-			next = append(next, old)
+			live = append(live, item)
 		}
+		v.entries = live
+		v.pendingGoneSince = 0
 	}
-	v.pendingFlags = pendingFlags
-	v.pendingGone = false
-	for _, item := range next {
-		if item.gone {
-			v.pendingGone = true
-			break
-		}
-	}
-	appended := false
-	v.pendingExists = false
-	for _, item := range fresh {
-		if _, ok := known[item.uid]; ok {
-			continue
-		}
-		if mode.exists && w != nil {
-			next = append(next, item)
-			appended = true
-			continue
-		}
-		v.pendingExists = true
-	}
-	v.entries = next
 	if appended {
-		return w.WriteNumMessages(uint32(len(next)))
+		if err := w.WriteNumMessages(uint32(len(v.entries))); err != nil {
+			return err
+		}
+	}
+	if mode.exists && !mode.deferFlags && w != nil {
+		for uid := range v.pendingFlags {
+			i, ok := v.index(uid)
+			if ok && !v.entries[i].gone {
+				item := v.entries[i]
+				if err := w.WriteMessageFlagsModSeq(uint32(i+1), imap.UID(uid), imapFlags(item.flags), item.modSeq); err != nil {
+					return err
+				}
+			}
+			delete(v.pendingFlags, uid)
+		}
 	}
 	return nil
 }
 
 type expungeOnlyWriter struct {
-	write func(seqNum uint32) error
+	write func(seqNum uint32, uid imap.UID) error
 }
 
-func (w expungeOnlyWriter) WriteExpunge(seqNum uint32) error { return w.write(seqNum) }
-func (expungeOnlyWriter) WriteNumMessages(uint32) error      { return nil }
-func (expungeOnlyWriter) WriteMessageFlags(uint32, imap.UID, []imap.Flag) error {
+func (w expungeOnlyWriter) WriteRemoval(seqNum uint32, uid imap.UID) error {
+	return w.write(seqNum, uid)
+}
+func (expungeOnlyWriter) WriteNumMessages(uint32) error { return nil }
+func (expungeOnlyWriter) WriteMessageFlagsModSeq(uint32, imap.UID, []imap.Flag, uint64) error {
 	return nil
-}
-
-func flagsEqual(a, b mailstore.Flags) bool {
-	return a.Seen == b.Seen && a.Answered == b.Answered && a.Flagged == b.Flagged && a.Deleted == b.Deleted && a.Draft == b.Draft && slices.Equal(a.Keywords, b.Keywords)
 }
 
 func imapFlags(flags mailstore.Flags) []imap.Flag {

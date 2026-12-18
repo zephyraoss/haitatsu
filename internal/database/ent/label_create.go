@@ -63,6 +63,34 @@ func (_c *LabelCreate) SetNillableUIDNext(v *uint32) *LabelCreate {
 	return _c
 }
 
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (_c *LabelCreate) SetHighestModSeq(v int64) *LabelCreate {
+	_c.mutation.SetHighestModSeq(v)
+	return _c
+}
+
+// SetNillableHighestModSeq sets the "highest_mod_seq" field if the given value is not nil.
+func (_c *LabelCreate) SetNillableHighestModSeq(v *int64) *LabelCreate {
+	if v != nil {
+		_c.SetHighestModSeq(*v)
+	}
+	return _c
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (_c *LabelCreate) SetModSeqFloor(v int64) *LabelCreate {
+	_c.mutation.SetModSeqFloor(v)
+	return _c
+}
+
+// SetNillableModSeqFloor sets the "mod_seq_floor" field if the given value is not nil.
+func (_c *LabelCreate) SetNillableModSeqFloor(v *int64) *LabelCreate {
+	if v != nil {
+		_c.SetModSeqFloor(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *LabelCreate) SetCreatedAt(v time.Time) *LabelCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -148,6 +176,14 @@ func (_c *LabelCreate) defaults() {
 		v := label.DefaultUIDNext
 		_c.mutation.SetUIDNext(v)
 	}
+	if _, ok := _c.mutation.HighestModSeq(); !ok {
+		v := label.DefaultHighestModSeq
+		_c.mutation.SetHighestModSeq(v)
+	}
+	if _, ok := _c.mutation.ModSeqFloor(); !ok {
+		v := label.DefaultModSeqFloor
+		_c.mutation.SetModSeqFloor(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := label.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -175,6 +211,12 @@ func (_c *LabelCreate) check() error {
 	}
 	if _, ok := _c.mutation.UIDNext(); !ok {
 		return &ValidationError{Name: "uid_next", err: errors.New(`ent: missing required field "Label.uid_next"`)}
+	}
+	if _, ok := _c.mutation.HighestModSeq(); !ok {
+		return &ValidationError{Name: "highest_mod_seq", err: errors.New(`ent: missing required field "Label.highest_mod_seq"`)}
+	}
+	if _, ok := _c.mutation.ModSeqFloor(); !ok {
+		return &ValidationError{Name: "mod_seq_floor", err: errors.New(`ent: missing required field "Label.mod_seq_floor"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Label.created_at"`)}
@@ -233,6 +275,14 @@ func (_c *LabelCreate) createSpec() (*Label, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.UIDNext(); ok {
 		_spec.SetField(label.FieldUIDNext, field.TypeUint32, value)
 		_node.UIDNext = value
+	}
+	if value, ok := _c.mutation.HighestModSeq(); ok {
+		_spec.SetField(label.FieldHighestModSeq, field.TypeInt64, value)
+		_node.HighestModSeq = value
+	}
+	if value, ok := _c.mutation.ModSeqFloor(); ok {
+		_spec.SetField(label.FieldModSeqFloor, field.TypeInt64, value)
+		_node.ModSeqFloor = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(label.FieldCreatedAt, field.TypeTime, value)
@@ -351,6 +401,42 @@ func (u *LabelUpsert) UpdateUIDNext() *LabelUpsert {
 // AddUIDNext adds v to the "uid_next" field.
 func (u *LabelUpsert) AddUIDNext(v uint32) *LabelUpsert {
 	u.Add(label.FieldUIDNext, v)
+	return u
+}
+
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (u *LabelUpsert) SetHighestModSeq(v int64) *LabelUpsert {
+	u.Set(label.FieldHighestModSeq, v)
+	return u
+}
+
+// UpdateHighestModSeq sets the "highest_mod_seq" field to the value that was provided on create.
+func (u *LabelUpsert) UpdateHighestModSeq() *LabelUpsert {
+	u.SetExcluded(label.FieldHighestModSeq)
+	return u
+}
+
+// AddHighestModSeq adds v to the "highest_mod_seq" field.
+func (u *LabelUpsert) AddHighestModSeq(v int64) *LabelUpsert {
+	u.Add(label.FieldHighestModSeq, v)
+	return u
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (u *LabelUpsert) SetModSeqFloor(v int64) *LabelUpsert {
+	u.Set(label.FieldModSeqFloor, v)
+	return u
+}
+
+// UpdateModSeqFloor sets the "mod_seq_floor" field to the value that was provided on create.
+func (u *LabelUpsert) UpdateModSeqFloor() *LabelUpsert {
+	u.SetExcluded(label.FieldModSeqFloor)
+	return u
+}
+
+// AddModSeqFloor adds v to the "mod_seq_floor" field.
+func (u *LabelUpsert) AddModSeqFloor(v int64) *LabelUpsert {
+	u.Add(label.FieldModSeqFloor, v)
 	return u
 }
 
@@ -484,6 +570,48 @@ func (u *LabelUpsertOne) AddUIDNext(v uint32) *LabelUpsertOne {
 func (u *LabelUpsertOne) UpdateUIDNext() *LabelUpsertOne {
 	return u.Update(func(s *LabelUpsert) {
 		s.UpdateUIDNext()
+	})
+}
+
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (u *LabelUpsertOne) SetHighestModSeq(v int64) *LabelUpsertOne {
+	return u.Update(func(s *LabelUpsert) {
+		s.SetHighestModSeq(v)
+	})
+}
+
+// AddHighestModSeq adds v to the "highest_mod_seq" field.
+func (u *LabelUpsertOne) AddHighestModSeq(v int64) *LabelUpsertOne {
+	return u.Update(func(s *LabelUpsert) {
+		s.AddHighestModSeq(v)
+	})
+}
+
+// UpdateHighestModSeq sets the "highest_mod_seq" field to the value that was provided on create.
+func (u *LabelUpsertOne) UpdateHighestModSeq() *LabelUpsertOne {
+	return u.Update(func(s *LabelUpsert) {
+		s.UpdateHighestModSeq()
+	})
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (u *LabelUpsertOne) SetModSeqFloor(v int64) *LabelUpsertOne {
+	return u.Update(func(s *LabelUpsert) {
+		s.SetModSeqFloor(v)
+	})
+}
+
+// AddModSeqFloor adds v to the "mod_seq_floor" field.
+func (u *LabelUpsertOne) AddModSeqFloor(v int64) *LabelUpsertOne {
+	return u.Update(func(s *LabelUpsert) {
+		s.AddModSeqFloor(v)
+	})
+}
+
+// UpdateModSeqFloor sets the "mod_seq_floor" field to the value that was provided on create.
+func (u *LabelUpsertOne) UpdateModSeqFloor() *LabelUpsertOne {
+	return u.Update(func(s *LabelUpsert) {
+		s.UpdateModSeqFloor()
 	})
 }
 
@@ -786,6 +914,48 @@ func (u *LabelUpsertBulk) AddUIDNext(v uint32) *LabelUpsertBulk {
 func (u *LabelUpsertBulk) UpdateUIDNext() *LabelUpsertBulk {
 	return u.Update(func(s *LabelUpsert) {
 		s.UpdateUIDNext()
+	})
+}
+
+// SetHighestModSeq sets the "highest_mod_seq" field.
+func (u *LabelUpsertBulk) SetHighestModSeq(v int64) *LabelUpsertBulk {
+	return u.Update(func(s *LabelUpsert) {
+		s.SetHighestModSeq(v)
+	})
+}
+
+// AddHighestModSeq adds v to the "highest_mod_seq" field.
+func (u *LabelUpsertBulk) AddHighestModSeq(v int64) *LabelUpsertBulk {
+	return u.Update(func(s *LabelUpsert) {
+		s.AddHighestModSeq(v)
+	})
+}
+
+// UpdateHighestModSeq sets the "highest_mod_seq" field to the value that was provided on create.
+func (u *LabelUpsertBulk) UpdateHighestModSeq() *LabelUpsertBulk {
+	return u.Update(func(s *LabelUpsert) {
+		s.UpdateHighestModSeq()
+	})
+}
+
+// SetModSeqFloor sets the "mod_seq_floor" field.
+func (u *LabelUpsertBulk) SetModSeqFloor(v int64) *LabelUpsertBulk {
+	return u.Update(func(s *LabelUpsert) {
+		s.SetModSeqFloor(v)
+	})
+}
+
+// AddModSeqFloor adds v to the "mod_seq_floor" field.
+func (u *LabelUpsertBulk) AddModSeqFloor(v int64) *LabelUpsertBulk {
+	return u.Update(func(s *LabelUpsert) {
+		s.AddModSeqFloor(v)
+	})
+}
+
+// UpdateModSeqFloor sets the "mod_seq_floor" field to the value that was provided on create.
+func (u *LabelUpsertBulk) UpdateModSeqFloor() *LabelUpsertBulk {
+	return u.Update(func(s *LabelUpsert) {
+		s.UpdateModSeqFloor()
 	})
 }
 

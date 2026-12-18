@@ -25,6 +25,10 @@ type Label struct {
 	UIDValidity uint32 `json:"uid_validity,omitempty"`
 	// UIDNext holds the value of the "uid_next" field.
 	UIDNext uint32 `json:"uid_next,omitempty"`
+	// HighestModSeq holds the value of the "highest_mod_seq" field.
+	HighestModSeq int64 `json:"highest_mod_seq,omitempty"`
+	// ModSeqFloor holds the value of the "mod_seq_floor" field.
+	ModSeqFloor int64 `json:"mod_seq_floor,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
@@ -37,7 +41,7 @@ func (*Label) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case label.FieldUIDValidity, label.FieldUIDNext:
+		case label.FieldUIDValidity, label.FieldUIDNext, label.FieldHighestModSeq, label.FieldModSeqFloor:
 			values[i] = new(sql.NullInt64)
 		case label.FieldID, label.FieldMailboxID, label.FieldName:
 			values[i] = new(sql.NullString)
@@ -87,6 +91,18 @@ func (_m *Label) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field uid_next", values[i])
 			} else if value.Valid {
 				_m.UIDNext = uint32(value.Int64)
+			}
+		case label.FieldHighestModSeq:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field highest_mod_seq", values[i])
+			} else if value.Valid {
+				_m.HighestModSeq = value.Int64
+			}
+		case label.FieldModSeqFloor:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field mod_seq_floor", values[i])
+			} else if value.Valid {
+				_m.ModSeqFloor = value.Int64
 			}
 		case label.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -147,6 +163,12 @@ func (_m *Label) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("uid_next=")
 	builder.WriteString(fmt.Sprintf("%v", _m.UIDNext))
+	builder.WriteString(", ")
+	builder.WriteString("highest_mod_seq=")
+	builder.WriteString(fmt.Sprintf("%v", _m.HighestModSeq))
+	builder.WriteString(", ")
+	builder.WriteString("mod_seq_floor=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ModSeqFloor))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

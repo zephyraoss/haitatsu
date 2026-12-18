@@ -1,7 +1,9 @@
 package imapserver_test
 
 import (
+	"bufio"
 	"context"
+	"fmt"
 	"net"
 	"reflect"
 	"strings"
@@ -229,6 +231,318 @@ func TestFlagsOnlyFetchDoesNotTouchBlobStore(t *testing.T) {
 	}
 }
 
+func highest(t *testing.T, client *imapclient.Client, name string) uint64 {
+	t.Helper()
+	status, err := client.Status(name, &imap.StatusOptions{HighestModSeq: true}).Wait()
+	if err != nil || status.HighestModSeq == 0 {
+		t.Fatalf("STATUS %s = %+v err=%v", name, status, err)
+	}
+	return status.HighestModSeq
+}
+
+func TestCondStore(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	client := h.dial(nil)
+	if !client.Caps().Has(imap.CapCondStore) || !client.Caps().Has(imap.CapQResync) {
+		t.Fatalf("caps: %v", client.Caps())
+	}
+	last := map[string]uint64{}
+	advanced := func(name string) uint64 {
+		t.Helper()
+		n := highest(t, client, name)
+		if n <= last[name] {
+			t.Fatalf("%s HIGHESTMODSEQ %d after %d", name, n, last[name])
+		}
+		last[name] = n
+		return n
+	}
+	advanced("INBOX")
+	one := h.deliver("INBOX", "one", mailstore.Flags{})
+	advanced("INBOX")
+	appendMessages(t, client, testMessage{id: "two@x", from: "b@example.test", subject: "two", date: "Mon, 03 Jan 2022 10:00:00 +0000"})
+	before := advanced("INBOX")
+	sel, err := client.Select("INBOX", &imap.SelectOptions{CondStore: true}).Wait()
+	if err != nil || sel.HighestModSeq != before {
+		t.Fatalf("select = %+v err=%v", sel, err)
+	}
+	advanced("Archive")
+	if _, err := client.Copy(imap.SeqSetNum(1), "Archive").Wait(); err != nil {
+		t.Fatal(err)
+	}
+	advanced("Archive")
+	if _, err := h.store.SetFlags(ctx, one, mailstore.Flags{Seen: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := client.Fetch(imap.UIDSet{{Start: 1, Stop: 0}}, &imap.FetchOptions{Flags: true, ChangedSince: before}).Collect()
+	after := advanced("INBOX")
+	if err != nil || len(got) != 1 || got[0].UID != 1 || got[0].ModSeq != after || !containsFlag(got[0].Flags, imap.FlagSeen) {
+		t.Fatalf("changed = %+v err=%v", got, err)
+	}
+	got, err = client.Fetch(imap.SeqSetNum(1, 2), &imap.FetchOptions{Flags: true, ChangedSince: after}).Collect()
+	if err != nil || len(got) != 0 {
+		t.Fatalf("equal modseq returned %+v err=%v", got, err)
+	}
+	criteria := &imap.SearchCriteria{ModSeq: &imap.SearchCriteriaModSeq{ModSeq: after}}
+	search, err := client.Search(criteria, nil).Wait()
+	if err != nil || search.ModSeq != after || search.All.String() != "1" {
+		t.Fatalf("search = %+v err=%v", search, err)
+	}
+	search, err = client.UIDSearch(criteria, &imap.SearchOptions{ReturnAll: true, ReturnCount: true}).Wait()
+	if err != nil || search.ModSeq != after || search.Count != 1 || search.All.String() != "1" {
+		t.Fatalf("esearch = %+v err=%v", search, err)
+	}
+	if _, err := client.Move(imap.SeqSetNum(2), "Archive").Wait(); err != nil {
+		t.Fatal(err)
+	}
+	advanced("INBOX")
+	advanced("Archive")
+	if _, err := client.Store(imap.UIDSetNum(1), &imap.StoreFlags{Op: imap.StoreFlagsAdd, Flags: []imap.Flag{imap.FlagDeleted}}, nil).Collect(); err != nil {
+		t.Fatal(err)
+	}
+	advanced("INBOX")
+	if _, err := client.Expunge().Collect(); err != nil {
+		t.Fatal(err)
+	}
+	advanced("INBOX")
+	advanced("Trash")
+	if err := h.store.SoftDelete(ctx, one); err != nil {
+		t.Fatal(err)
+	}
+	advanced("Trash")
+}
+
+type wireSession struct {
+	t *testing.T
+	net.Conn
+	reader *bufio.Reader
+}
+
+func (h *harness) wire() *wireSession {
+	h.t.Helper()
+	conn, err := net.DialTimeout("tcp", h.addr, 5*time.Second)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(func() { conn.Close() })
+	w := &wireSession{h.t, conn, bufio.NewReader(conn)}
+	w.line()
+	w.command("LOGIN alice@example.test "+testPassword, "a OK")
+	return w
+}
+
+func (w *wireSession) line() string {
+	w.t.Helper()
+	if err := w.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		w.t.Fatal(err)
+	}
+	line, err := w.reader.ReadString('\n')
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return line
+}
+
+func (w *wireSession) command(cmd string, want ...string) string {
+	w.t.Helper()
+	if _, err := fmt.Fprintf(w, "a %s\r\n", cmd); err != nil {
+		w.t.Fatal(err)
+	}
+	var reply strings.Builder
+	for {
+		line := w.line()
+		reply.WriteString(line)
+		if strings.HasPrefix(line, "a ") {
+			break
+		}
+	}
+	for _, part := range want {
+		if !strings.Contains(reply.String(), part) {
+			w.t.Fatalf("%s: missing %q in %s", cmd, part, reply.String())
+		}
+	}
+	return reply.String()
+}
+
+func TestUnchangedSince(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	removed := h.deliver("INBOX", "one", mailstore.Flags{})
+	two := h.deliver("INBOX", "two", mailstore.Flags{})
+	three := h.deliver("INBOX", "three", mailstore.Flags{})
+	if err := h.store.SoftDelete(ctx, removed); err != nil {
+		t.Fatal(err)
+	}
+	w := h.wire()
+	w.command("SELECT INBOX", "a OK")
+	w.command("FETCH 1 MODSEQ", "HIGHESTMODSEQ", "UID 2", fmt.Sprintf("MODSEQ (%d)", two.ModSeq), "a OK")
+	w.command(fmt.Sprintf("UID STORE 2:3 (UNCHANGEDSINCE %d) +FLAGS.SILENT (\\Seen)", two.ModSeq), "UID 2 MODSEQ", "a OK [MODIFIED 3]")
+	w.command("STORE 1:2 (UNCHANGEDSINCE 0) +FLAGS (\\Flagged)", "a OK [MODIFIED 1:2]")
+	if got := h.client.MailboxMessage.GetX(ctx, two.ID); !got.Read || got.Flagged {
+		t.Fatalf("unexpected flags: %+v", got)
+	}
+	if got := h.client.MailboxMessage.GetX(ctx, three.ID); got.Read || got.Flagged || got.ModSeq != three.ModSeq {
+		t.Fatalf("conflict wrote flags: %+v", got)
+	}
+	w.command("SEARCH OR UNSEEN MODSEQ \"/flags/\\\\Seen\" all 1", "* SEARCH 1 2 (MODSEQ", "a OK")
+	w.command("UID SORT (DATE) UTF-8 MODSEQ 1", "* SORT 2 3 (MODSEQ", "a OK")
+}
+
+func TestQResync(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	first := h.deliver("INBOX", "one", mailstore.Flags{Deleted: true})
+	second := h.deliver("INBOX", "two", mailstore.Flags{})
+	third := h.deliver("INBOX", "three", mailstore.Flags{})
+	fourth := h.deliver("INBOX", "four", mailstore.Flags{})
+	inbox := h.client.Folder.GetX(ctx, first.FolderID)
+	selectCmd := fmt.Sprintf("SELECT INBOX (QRESYNC (%d %d", inbox.UIDValidity, inbox.HighestModSeq)
+	w := h.wire()
+	w.command(selectCmd+"))", "a BAD")
+	w.command("ENABLE QRESYNC", "* ENABLED QRESYNC", "a OK")
+	w.command("SELECT INBOX", "HIGHESTMODSEQ", "a OK")
+	w.command("UID EXPUNGE 1", "* VANISHED 1", "a OK [HIGHESTMODSEQ")
+	w.command("UID MOVE 2 Archive", "* VANISHED 2", "a OK")
+	if _, err := h.store.SetFlags(ctx, third, mailstore.Flags{Seen: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.SoftDelete(ctx, fourth); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.client.MailboxMessage.DeleteOneID(fourth.ID).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reply := w.command(selectCmd+"))", "* VANISHED (EARLIER) 1:2,4", "* 1 FETCH (UID 3 FLAGS (\\Seen) MODSEQ", "a OK")
+	if strings.Index(reply, "VANISHED") > strings.Index(reply, "FETCH") {
+		t.Fatalf("out-of-order updates: %s", reply)
+	}
+	w.command(fmt.Sprintf("UID FETCH 2:3 FLAGS (CHANGEDSINCE %d VANISHED)", inbox.HighestModSeq), "* VANISHED (EARLIER) 2\r\n", "UID 3 FLAGS (\\Seen) MODSEQ", "a OK")
+	reply = w.command(fmt.Sprintf("EXAMINE INBOX (QRESYNC (%d 1))", inbox.UIDValidity+1), "a OK [READ-ONLY]")
+	if strings.Contains(reply, "VANISHED") || strings.Contains(reply, " FETCH ") {
+		t.Fatalf("UIDVALIDITY mismatch: %s", reply)
+	}
+	if err := h.store.PruneExpunges(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if h.client.Expunge.Query().CountX(ctx) != 0 || h.client.Folder.GetX(ctx, inbox.ID).ModSeqFloor <= inbox.HighestModSeq {
+		t.Fatal("history not pruned")
+	}
+	w.command(selectCmd+" 1:4294967295))", "* VANISHED (EARLIER) 1:2,4", "UID 3 FLAGS", "a OK")
+	reply = w.command("UID FETCH * FLAGS (CHANGEDSINCE 1 VANISHED)", "UID 3 FLAGS", "a OK")
+	if strings.Contains(reply, "VANISHED") {
+		t.Fatalf("wildcard included deleted tail: %s", reply)
+	}
+	w.command(selectCmd+" 1:4 (1 3)))", "* VANISHED (EARLIER) 4\r\n", "a OK")
+	w.command(selectCmd+" 1:4 (1:2 3)))", "a BAD")
+	w.command(selectCmd+" 1:*))", "a BAD")
+	w.command("FETCH 1 FLAGS (CHANGEDSINCE 1 VANISHED)", "a BAD")
+	w.command("UID FETCH 1 FLAGS (VANISHED)", "a BAD")
+	w.command("FETCH 1 FLAGS (CHANGEDSINCE 9223372036854775808)", "a BAD")
+	if got := h.client.MailboxMessage.GetX(ctx, second.ID); got.FolderID == inbox.ID {
+		t.Fatal("MOVE left original membership")
+	}
+}
+
+func TestQResyncLabel(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	one := h.deliver("INBOX", "one", mailstore.Flags{})
+	two := h.deliver("INBOX", "two", mailstore.Flags{})
+	label, err := h.store.CreateLabel(ctx, h.mbox.ID, "Work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := h.store.AddLabel(ctx, two, label.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := h.store.AddLabel(ctx, one, label.ID)
+	if err != nil || second.ModSeq <= first.ModSeq {
+		t.Fatalf("link %+v err=%v", second, err)
+	}
+	w := h.wire()
+	w.command("ENABLE QRESYNC CONDSTORE", "* ENABLED QRESYNC CONDSTORE", "a OK")
+	w.command("SELECT Labels/Work", fmt.Sprintf("HIGHESTMODSEQ %d", second.ModSeq), "a OK")
+	if _, err := h.store.UpdateFlags(ctx, two, func(f *mailstore.Flags) { f.Seen = true }); err != nil {
+		t.Fatal(err)
+	}
+	updated := h.client.MailboxMessageLabel.GetX(ctx, first.ID)
+	if updated.ModSeq <= second.ModSeq {
+		t.Fatal("label version did not advance")
+	}
+	w.command(fmt.Sprintf("UID STORE 1:2 (UNCHANGEDSINCE %d) +FLAGS (\\Flagged)", second.ModSeq), "UID 2 FLAGS (\\Flagged) MODSEQ", "a OK [MODIFIED 1]")
+	w.command(fmt.Sprintf("UID FETCH 1 FLAGS (CHANGEDSINCE %d)", second.ModSeq), fmt.Sprintf("UID 1 FLAGS (\\Seen) MODSEQ (%d)", updated.ModSeq), "a OK")
+	if err := h.store.RemoveLabel(ctx, one, label.ID); err != nil {
+		t.Fatal(err)
+	}
+	cmd := fmt.Sprintf("EXAMINE Labels/Work (QRESYNC (%d %d 1:2))", label.UIDValidity, second.ModSeq)
+	w.command(cmd, "* VANISHED (EARLIER) 2", "UID 1 FLAGS (\\Seen) MODSEQ", "a OK")
+	if err := h.store.SoftDelete(ctx, two); err != nil {
+		t.Fatal(err)
+	}
+	w.command("NOOP", "* VANISHED 1", "a OK")
+	w.command(cmd, "* VANISHED (EARLIER) 1:2", "a OK")
+	if err := h.store.PruneExpunges(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	w.command(cmd, "* VANISHED (EARLIER) 1:2", "a OK")
+	if _, err := h.store.Move(ctx, two, two.FolderID); err != nil {
+		t.Fatal(err)
+	}
+	w.command(cmd, "* VANISHED (EARLIER) 1:2", "a OK")
+	w.command("UID FETCH 1:* FLAGS", "UID 3 FLAGS", "a OK")
+}
+
+func TestQResyncDelayedExpunge(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	first := h.deliver("INBOX", "one", mailstore.Flags{})
+	second := h.deliver("INBOX", "two", mailstore.Flags{})
+	w := h.wire()
+	w.command("ENABLE QRESYNC", "a OK")
+	w.command("SELECT INBOX", "a OK")
+	if err := h.store.SoftDelete(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := h.store.SetFlags(ctx, second, mailstore.Flags{Flagged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := w.command("FETCH 2 FLAGS", fmt.Sprintf("* 2 FETCH (UID 2 FLAGS (\\Flagged) MODSEQ (%d))", updated.ModSeq), fmt.Sprintf("[HIGHESTMODSEQ %d]", second.ModSeq), "a OK")
+	if strings.Contains(reply, "VANISHED") {
+		t.Fatalf("renumbered during FETCH: %s", reply)
+	}
+	w.command("NOOP", "* VANISHED 1", "a OK")
+	w.command("FETCH 1 FLAGS", "* 1 FETCH (UID 2", "a OK")
+}
+
+func TestQResyncIdle(t *testing.T) {
+	h := newHarness(t)
+	item := h.deliver("INBOX", "one", mailstore.Flags{})
+	w := h.wire()
+	w.command("ENABLE QRESYNC", "a OK")
+	w.command("SELECT INBOX", "a OK")
+	if _, err := fmt.Fprint(w, "a IDLE\r\n"); err != nil || !strings.HasPrefix(w.line(), "+") {
+		t.Fatalf("idle: %v", err)
+	}
+	updated, err := h.store.SetFlags(context.Background(), item, mailstore.Flags{Flagged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := w.line(); !strings.Contains(line, fmt.Sprintf("UID 1 FLAGS (\\Flagged) MODSEQ (%d)", updated.ModSeq)) {
+		t.Fatalf("IDLE flags: %s", line)
+	}
+	if err := h.store.SoftDelete(context.Background(), item); err != nil {
+		t.Fatal(err)
+	}
+	if line := w.line(); line != "* VANISHED 1\r\n" {
+		t.Fatalf("IDLE removal: %s", line)
+	}
+	if _, err := fmt.Fprint(w, "DONE\r\n"); err != nil || !strings.HasPrefix(w.line(), "a OK") {
+		t.Fatalf("idle end: %v", err)
+	}
+}
+
 func TestSearchHonoursCriteria(t *testing.T) {
 	h := newHarness(t)
 	h.deliver("INBOX", "invoice for widgets", mailstore.Flags{Seen: true})
@@ -363,6 +677,7 @@ func TestSearchAllLargeMailbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	const count, batchSize = 2500, 100
+	var last *ent.MailboxMessage
 	for start := 0; start < count; start += batchSize {
 		var messages []*ent.MessageCreate
 		var items []*ent.MailboxMessageCreate
@@ -375,13 +690,25 @@ func TestSearchAllLargeMailbox(t *testing.T) {
 		if err := h.client.Message.CreateBulk(messages...).Exec(ctx); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.client.MailboxMessage.CreateBulk(items...).Exec(ctx); err != nil {
+		rows, err := h.client.MailboxMessage.CreateBulk(items...).Save(ctx)
+		if err != nil {
 			t.Fatal(err)
 		}
+		last = rows[len(rows)-1]
 	}
 	if err := h.client.Folder.UpdateOne(folder).SetUIDNext(count + 1).Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
+	var loaded atomic.Int64
+	h.client.MailboxMessage.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, q ent.Query) (ent.Value, error) {
+			value, err := next.Query(ctx, q)
+			if rows, ok := value.([]*ent.MailboxMessage); ok {
+				loaded.Add(int64(len(rows)))
+			}
+			return value, err
+		})
+	}))
 	queries := h.countMessageQueries()
 	client := h.dial(nil)
 	if _, err := client.Select("INBOX", nil).Wait(); err != nil {
@@ -394,6 +721,14 @@ func TestSearchAllLargeMailbox(t *testing.T) {
 	}
 	if n := queries.Load(); n != 0 {
 		t.Fatalf("UID SEARCH ALL made %d message queries after SELECT", n)
+	}
+	if _, err := h.store.SetFlags(ctx, last, mailstore.Flags{Seen: true}); err != nil {
+		t.Fatal(err)
+	}
+	loaded.Store(0)
+	changed, err := client.Fetch(imap.UIDSet{{Start: 1, Stop: 0}}, &imap.FetchOptions{Flags: true, ChangedSince: 1}).Collect()
+	if err != nil || len(changed) != 1 || changed[0].UID != count || changed[0].ModSeq != 2 || loaded.Load() != 1 {
+		t.Fatalf("changed=%+v membership rows loaded=%d err=%v", changed, loaded.Load(), err)
 	}
 }
 

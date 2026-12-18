@@ -84,6 +84,16 @@ func UIDNext(v uint32) predicate.Label {
 	return predicate.Label(sql.FieldEQ(FieldUIDNext, v))
 }
 
+// HighestModSeq applies equality check predicate on the "highest_mod_seq" field. It's identical to HighestModSeqEQ.
+func HighestModSeq(v int64) predicate.Label {
+	return predicate.Label(sql.FieldEQ(FieldHighestModSeq, v))
+}
+
+// ModSeqFloor applies equality check predicate on the "mod_seq_floor" field. It's identical to ModSeqFloorEQ.
+func ModSeqFloor(v int64) predicate.Label {
+	return predicate.Label(sql.FieldEQ(FieldModSeqFloor, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.Label {
 	return predicate.Label(sql.FieldEQ(FieldCreatedAt, v))
@@ -302,6 +312,86 @@ func UIDNextLT(v uint32) predicate.Label {
 // UIDNextLTE applies the LTE predicate on the "uid_next" field.
 func UIDNextLTE(v uint32) predicate.Label {
 	return predicate.Label(sql.FieldLTE(FieldUIDNext, v))
+}
+
+// HighestModSeqEQ applies the EQ predicate on the "highest_mod_seq" field.
+func HighestModSeqEQ(v int64) predicate.Label {
+	return predicate.Label(sql.FieldEQ(FieldHighestModSeq, v))
+}
+
+// HighestModSeqNEQ applies the NEQ predicate on the "highest_mod_seq" field.
+func HighestModSeqNEQ(v int64) predicate.Label {
+	return predicate.Label(sql.FieldNEQ(FieldHighestModSeq, v))
+}
+
+// HighestModSeqIn applies the In predicate on the "highest_mod_seq" field.
+func HighestModSeqIn(vs ...int64) predicate.Label {
+	return predicate.Label(sql.FieldIn(FieldHighestModSeq, vs...))
+}
+
+// HighestModSeqNotIn applies the NotIn predicate on the "highest_mod_seq" field.
+func HighestModSeqNotIn(vs ...int64) predicate.Label {
+	return predicate.Label(sql.FieldNotIn(FieldHighestModSeq, vs...))
+}
+
+// HighestModSeqGT applies the GT predicate on the "highest_mod_seq" field.
+func HighestModSeqGT(v int64) predicate.Label {
+	return predicate.Label(sql.FieldGT(FieldHighestModSeq, v))
+}
+
+// HighestModSeqGTE applies the GTE predicate on the "highest_mod_seq" field.
+func HighestModSeqGTE(v int64) predicate.Label {
+	return predicate.Label(sql.FieldGTE(FieldHighestModSeq, v))
+}
+
+// HighestModSeqLT applies the LT predicate on the "highest_mod_seq" field.
+func HighestModSeqLT(v int64) predicate.Label {
+	return predicate.Label(sql.FieldLT(FieldHighestModSeq, v))
+}
+
+// HighestModSeqLTE applies the LTE predicate on the "highest_mod_seq" field.
+func HighestModSeqLTE(v int64) predicate.Label {
+	return predicate.Label(sql.FieldLTE(FieldHighestModSeq, v))
+}
+
+// ModSeqFloorEQ applies the EQ predicate on the "mod_seq_floor" field.
+func ModSeqFloorEQ(v int64) predicate.Label {
+	return predicate.Label(sql.FieldEQ(FieldModSeqFloor, v))
+}
+
+// ModSeqFloorNEQ applies the NEQ predicate on the "mod_seq_floor" field.
+func ModSeqFloorNEQ(v int64) predicate.Label {
+	return predicate.Label(sql.FieldNEQ(FieldModSeqFloor, v))
+}
+
+// ModSeqFloorIn applies the In predicate on the "mod_seq_floor" field.
+func ModSeqFloorIn(vs ...int64) predicate.Label {
+	return predicate.Label(sql.FieldIn(FieldModSeqFloor, vs...))
+}
+
+// ModSeqFloorNotIn applies the NotIn predicate on the "mod_seq_floor" field.
+func ModSeqFloorNotIn(vs ...int64) predicate.Label {
+	return predicate.Label(sql.FieldNotIn(FieldModSeqFloor, vs...))
+}
+
+// ModSeqFloorGT applies the GT predicate on the "mod_seq_floor" field.
+func ModSeqFloorGT(v int64) predicate.Label {
+	return predicate.Label(sql.FieldGT(FieldModSeqFloor, v))
+}
+
+// ModSeqFloorGTE applies the GTE predicate on the "mod_seq_floor" field.
+func ModSeqFloorGTE(v int64) predicate.Label {
+	return predicate.Label(sql.FieldGTE(FieldModSeqFloor, v))
+}
+
+// ModSeqFloorLT applies the LT predicate on the "mod_seq_floor" field.
+func ModSeqFloorLT(v int64) predicate.Label {
+	return predicate.Label(sql.FieldLT(FieldModSeqFloor, v))
+}
+
+// ModSeqFloorLTE applies the LTE predicate on the "mod_seq_floor" field.
+func ModSeqFloorLTE(v int64) predicate.Label {
+	return predicate.Label(sql.FieldLTE(FieldModSeqFloor, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

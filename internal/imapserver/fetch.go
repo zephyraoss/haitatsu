@@ -23,18 +23,44 @@ import (
 const fetchBatchSize = 500
 
 func (s *session) Fetch(w *goimapserver.FetchWriter, numSet imap.NumSet, options *imap.FetchOptions) error {
+	return s.fetch(w, numSet, options, 0)
+}
+
+func (s *session) fetch(w *goimapserver.FetchWriter, numSet imap.NumSet, options *imap.FetchOptions, matchedUID uint32) error {
 	if s.view == nil {
 		return errNotSelected
 	}
 	ctx := context.Background()
-	if err := s.resync(ctx, nil, syncMode{}); err != nil {
+	var selected []int
+	if options.ChangedSince != 0 {
+		if err := s.resync(ctx, w.Updates(), syncMode{exists: true, deferFlags: true, force: true}); err != nil {
+			return err
+		}
+		if options.Vanished {
+			uids, err := s.vanished(ctx, numSet.(imap.UIDSet), options.ChangedSince, matchedUID)
+			if err != nil {
+				return err
+			}
+			if err := w.WriteVanishedEarlier(uids); err != nil {
+				return err
+			}
+		}
+		var err error
+		selected, err = s.changedIndexes(ctx, numSet, options.ChangedSince)
+		if err != nil {
+			return err
+		}
+	} else if err := s.resync(ctx, nil, syncMode{}); err != nil {
 		return err
 	}
 	needsBlob := needsFullMessage(options)
 	needsHeader := options.Envelope || len(options.BodySection) > 0
 	needsMessage := needsBlob || needsHeader || options.RFC822Size
 	needsItem := options.InternalDate
-	selected := s.view.selected(numSet)
+	if options.ChangedSince == 0 {
+		selected = s.view.selected(numSet)
+	}
+	condStore := s.conn.EnabledCaps().Has(imap.CapCondStore)
 	var (
 		itemsByID map[string]*ent.MailboxMessage
 		msgsByID  map[string]*ent.Message
@@ -58,9 +84,7 @@ func (s *session) Fetch(w *goimapserver.FetchWriter, numSet imap.NumSet, options
 		seq := uint32(index + 1)
 		writer := w.CreateMessage(seq)
 		writer.WriteUID(imap.UID(item.uid))
-		if options.Flags {
-			writer.WriteFlags(imapFlags(item.flags))
-		}
+		writeFlags := options.Flags
 		if needsItem {
 			mm, ok := itemsByID[item.itemID]
 			if !ok {
@@ -91,12 +115,21 @@ func (s *session) Fetch(w *goimapserver.FetchWriter, numSet imap.NumSet, options
 					return err
 				}
 				if !item.flags.Seen && !s.readOnly && marksSeen(options) {
-					if err := s.markSeen(ctx, index, item); err != nil {
+					if _, err := s.changeFlags(ctx, []int{index}, nil, func(f *mailstore.Flags) { f.Seen = true }); err != nil {
+						_ = writer.Close()
 						return err
 					}
-					writer.WriteFlags(imapFlags(s.view.entries[index].flags))
+					writeFlags = true
 				}
 			}
+		}
+		item = s.view.entries[index]
+		if writeFlags {
+			writer.WriteFlags(imapFlags(item.flags))
+			delete(s.view.pendingFlags, item.uid)
+		}
+		if options.ModSeq || condStore {
+			writer.WriteModSeq(item.modSeq)
 		}
 		if err := writer.Close(); err != nil {
 			return err
@@ -217,20 +250,6 @@ func storedHeader(values map[string][]string) textproto.Header {
 		}
 	}
 	return header
-}
-
-func (s *session) markSeen(ctx context.Context, index int, item entry) error {
-	mm, err := s.client.MailboxMessage.Get(ctx, item.itemID)
-	if err != nil {
-		return err
-	}
-	flags := mailstore.FlagsOf(mm)
-	flags.Seen = true
-	if _, err := s.store.SetFlags(ctx, mm, flags); err != nil {
-		return err
-	}
-	s.view.entries[index].flags = flags
-	return nil
 }
 
 func marksSeen(options *imap.FetchOptions) bool {

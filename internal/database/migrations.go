@@ -195,5 +195,16 @@ func versionedMigrations(backend Backend) []Migration {
 				)
 			},
 		},
+		{
+			ID: "0005_imap_mod_sequences",
+			Apply: func(ctx context.Context, tx *sql.Tx) error {
+				return execAll(ctx, tx,
+					`UPDATE mailbox_messages SET mod_seq = uid + 1 WHERE uid > 0`,
+					`UPDATE mailbox_message_labels SET mod_seq = uid + 1 WHERE uid > 0`,
+					`UPDATE folders SET highest_mod_seq = uid_next, mod_seq_floor = uid_next WHERE uid_next > 1`,
+					`UPDATE labels SET highest_mod_seq = uid_next, mod_seq_floor = uid_next WHERE uid_next > 1`,
+				)
+			},
+		},
 	}
 }

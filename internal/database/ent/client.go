@@ -21,6 +21,7 @@ import (
 	"github.com/zephyraoss/haitatsu/internal/database/ent/dkimkey"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/eventlog"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/exportjob"
+	"github.com/zephyraoss/haitatsu/internal/database/ent/expunge"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/folder"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/importjob"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/label"
@@ -58,6 +59,8 @@ type Client struct {
 	EventLog *EventLogClient
 	// ExportJob is the client for interacting with the ExportJob builders.
 	ExportJob *ExportJobClient
+	// Expunge is the client for interacting with the Expunge builders.
+	Expunge *ExpungeClient
 	// Folder is the client for interacting with the Folder builders.
 	Folder *FolderClient
 	// ImportJob is the client for interacting with the ImportJob builders.
@@ -104,6 +107,7 @@ func (c *Client) init() {
 	c.DKIMKey = NewDKIMKeyClient(c.config)
 	c.EventLog = NewEventLogClient(c.config)
 	c.ExportJob = NewExportJobClient(c.config)
+	c.Expunge = NewExpungeClient(c.config)
 	c.Folder = NewFolderClient(c.config)
 	c.ImportJob = NewImportJobClient(c.config)
 	c.Label = NewLabelClient(c.config)
@@ -217,6 +221,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		DKIMKey:             NewDKIMKeyClient(cfg),
 		EventLog:            NewEventLogClient(cfg),
 		ExportJob:           NewExportJobClient(cfg),
+		Expunge:             NewExpungeClient(cfg),
 		Folder:              NewFolderClient(cfg),
 		ImportJob:           NewImportJobClient(cfg),
 		Label:               NewLabelClient(cfg),
@@ -257,6 +262,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		DKIMKey:             NewDKIMKeyClient(cfg),
 		EventLog:            NewEventLogClient(cfg),
 		ExportJob:           NewExportJobClient(cfg),
+		Expunge:             NewExpungeClient(cfg),
 		Folder:              NewFolderClient(cfg),
 		ImportJob:           NewImportJobClient(cfg),
 		Label:               NewLabelClient(cfg),
@@ -301,7 +307,7 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AppPassword, c.AuditEvent, c.AuthLockout, c.BounceEvent, c.DKIMKey,
-		c.EventLog, c.ExportJob, c.Folder, c.ImportJob, c.Label, c.Mailbox,
+		c.EventLog, c.ExportJob, c.Expunge, c.Folder, c.ImportJob, c.Label, c.Mailbox,
 		c.MailboxMessage, c.MailboxMessageLabel, c.Message, c.OutboundAttempt,
 		c.OutboundJob, c.Route, c.RoutingRule, c.SMTPCredential, c.SchemaMigration,
 		c.SenderRule,
@@ -315,7 +321,7 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AppPassword, c.AuditEvent, c.AuthLockout, c.BounceEvent, c.DKIMKey,
-		c.EventLog, c.ExportJob, c.Folder, c.ImportJob, c.Label, c.Mailbox,
+		c.EventLog, c.ExportJob, c.Expunge, c.Folder, c.ImportJob, c.Label, c.Mailbox,
 		c.MailboxMessage, c.MailboxMessageLabel, c.Message, c.OutboundAttempt,
 		c.OutboundJob, c.Route, c.RoutingRule, c.SMTPCredential, c.SchemaMigration,
 		c.SenderRule,
@@ -341,6 +347,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.EventLog.mutate(ctx, m)
 	case *ExportJobMutation:
 		return c.ExportJob.mutate(ctx, m)
+	case *ExpungeMutation:
+		return c.Expunge.mutate(ctx, m)
 	case *FolderMutation:
 		return c.Folder.mutate(ctx, m)
 	case *ImportJobMutation:
@@ -1302,6 +1310,139 @@ func (c *ExportJobClient) mutate(ctx context.Context, m *ExportJobMutation) (Val
 		return (&ExportJobDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("ent: unknown ExportJob mutation op: %q", m.Op())
+	}
+}
+
+// ExpungeClient is a client for the Expunge schema.
+type ExpungeClient struct {
+	config
+}
+
+// NewExpungeClient returns a client for the Expunge from the given config.
+func NewExpungeClient(c config) *ExpungeClient {
+	return &ExpungeClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `expunge.Hooks(f(g(h())))`.
+func (c *ExpungeClient) Use(hooks ...Hook) {
+	c.hooks.Expunge = append(c.hooks.Expunge, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `expunge.Intercept(f(g(h())))`.
+func (c *ExpungeClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Expunge = append(c.inters.Expunge, interceptors...)
+}
+
+// Create returns a builder for creating a Expunge entity.
+func (c *ExpungeClient) Create() *ExpungeCreate {
+	mutation := newExpungeMutation(c.config, OpCreate)
+	return &ExpungeCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Expunge entities.
+func (c *ExpungeClient) CreateBulk(builders ...*ExpungeCreate) *ExpungeCreateBulk {
+	return &ExpungeCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ExpungeClient) MapCreateBulk(slice any, setFunc func(*ExpungeCreate, int)) *ExpungeCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ExpungeCreateBulk{err: fmt.Errorf("calling to ExpungeClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ExpungeCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ExpungeCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Expunge.
+func (c *ExpungeClient) Update() *ExpungeUpdate {
+	mutation := newExpungeMutation(c.config, OpUpdate)
+	return &ExpungeUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ExpungeClient) UpdateOne(_m *Expunge) *ExpungeUpdateOne {
+	mutation := newExpungeMutation(c.config, OpUpdateOne, withExpunge(_m))
+	return &ExpungeUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ExpungeClient) UpdateOneID(id string) *ExpungeUpdateOne {
+	mutation := newExpungeMutation(c.config, OpUpdateOne, withExpungeID(id))
+	return &ExpungeUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Expunge.
+func (c *ExpungeClient) Delete() *ExpungeDelete {
+	mutation := newExpungeMutation(c.config, OpDelete)
+	return &ExpungeDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ExpungeClient) DeleteOne(_m *Expunge) *ExpungeDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ExpungeClient) DeleteOneID(id string) *ExpungeDeleteOne {
+	builder := c.Delete().Where(expunge.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ExpungeDeleteOne{builder}
+}
+
+// Query returns a query builder for Expunge.
+func (c *ExpungeClient) Query() *ExpungeQuery {
+	return &ExpungeQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeExpunge},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Expunge entity by its id.
+func (c *ExpungeClient) Get(ctx context.Context, id string) (*Expunge, error) {
+	return c.Query().Where(expunge.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ExpungeClient) GetX(ctx context.Context, id string) *Expunge {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ExpungeClient) Hooks() []Hook {
+	return c.hooks.Expunge
+}
+
+// Interceptors returns the client interceptors.
+func (c *ExpungeClient) Interceptors() []Interceptor {
+	return c.inters.Expunge
+}
+
+func (c *ExpungeClient) mutate(ctx context.Context, m *ExpungeMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ExpungeCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ExpungeUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ExpungeUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ExpungeDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown Expunge mutation op: %q", m.Op())
 	}
 }
 
@@ -3171,15 +3312,15 @@ func (c *SenderRuleClient) mutate(ctx context.Context, m *SenderRuleMutation) (V
 type (
 	hooks struct {
 		AppPassword, AuditEvent, AuthLockout, BounceEvent, DKIMKey, EventLog, ExportJob,
-		Folder, ImportJob, Label, Mailbox, MailboxMessage, MailboxMessageLabel,
-		Message, OutboundAttempt, OutboundJob, Route, RoutingRule, SMTPCredential,
-		SchemaMigration, SenderRule []ent.Hook
+		Expunge, Folder, ImportJob, Label, Mailbox, MailboxMessage,
+		MailboxMessageLabel, Message, OutboundAttempt, OutboundJob, Route, RoutingRule,
+		SMTPCredential, SchemaMigration, SenderRule []ent.Hook
 	}
 	inters struct {
 		AppPassword, AuditEvent, AuthLockout, BounceEvent, DKIMKey, EventLog, ExportJob,
-		Folder, ImportJob, Label, Mailbox, MailboxMessage, MailboxMessageLabel,
-		Message, OutboundAttempt, OutboundJob, Route, RoutingRule, SMTPCredential,
-		SchemaMigration, SenderRule []ent.Interceptor
+		Expunge, Folder, ImportJob, Label, Mailbox, MailboxMessage,
+		MailboxMessageLabel, Message, OutboundAttempt, OutboundJob, Route, RoutingRule,
+		SMTPCredential, SchemaMigration, SenderRule []ent.Interceptor
 	}
 )
 

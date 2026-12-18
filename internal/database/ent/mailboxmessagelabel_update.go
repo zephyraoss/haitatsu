@@ -76,6 +76,27 @@ func (_u *MailboxMessageLabelUpdate) AddUID(v int32) *MailboxMessageLabelUpdate 
 	return _u
 }
 
+// SetModSeq sets the "mod_seq" field.
+func (_u *MailboxMessageLabelUpdate) SetModSeq(v int64) *MailboxMessageLabelUpdate {
+	_u.mutation.ResetModSeq()
+	_u.mutation.SetModSeq(v)
+	return _u
+}
+
+// SetNillableModSeq sets the "mod_seq" field if the given value is not nil.
+func (_u *MailboxMessageLabelUpdate) SetNillableModSeq(v *int64) *MailboxMessageLabelUpdate {
+	if v != nil {
+		_u.SetModSeq(*v)
+	}
+	return _u
+}
+
+// AddModSeq adds value to the "mod_seq" field.
+func (_u *MailboxMessageLabelUpdate) AddModSeq(v int64) *MailboxMessageLabelUpdate {
+	_u.mutation.AddModSeq(v)
+	return _u
+}
+
 // Mutation returns the MailboxMessageLabelMutation object of the builder.
 func (_u *MailboxMessageLabelUpdate) Mutation() *MailboxMessageLabelMutation {
 	return _u.mutation
@@ -128,6 +149,12 @@ func (_u *MailboxMessageLabelUpdate) sqlSave(ctx context.Context) (_node int, er
 	}
 	if value, ok := _u.mutation.AddedUID(); ok {
 		_spec.AddField(mailboxmessagelabel.FieldUID, field.TypeUint32, value)
+	}
+	if value, ok := _u.mutation.ModSeq(); ok {
+		_spec.SetField(mailboxmessagelabel.FieldModSeq, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedModSeq(); ok {
+		_spec.AddField(mailboxmessagelabel.FieldModSeq, field.TypeInt64, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -195,6 +222,27 @@ func (_u *MailboxMessageLabelUpdateOne) SetNillableUID(v *uint32) *MailboxMessag
 // AddUID adds value to the "uid" field.
 func (_u *MailboxMessageLabelUpdateOne) AddUID(v int32) *MailboxMessageLabelUpdateOne {
 	_u.mutation.AddUID(v)
+	return _u
+}
+
+// SetModSeq sets the "mod_seq" field.
+func (_u *MailboxMessageLabelUpdateOne) SetModSeq(v int64) *MailboxMessageLabelUpdateOne {
+	_u.mutation.ResetModSeq()
+	_u.mutation.SetModSeq(v)
+	return _u
+}
+
+// SetNillableModSeq sets the "mod_seq" field if the given value is not nil.
+func (_u *MailboxMessageLabelUpdateOne) SetNillableModSeq(v *int64) *MailboxMessageLabelUpdateOne {
+	if v != nil {
+		_u.SetModSeq(*v)
+	}
+	return _u
+}
+
+// AddModSeq adds value to the "mod_seq" field.
+func (_u *MailboxMessageLabelUpdateOne) AddModSeq(v int64) *MailboxMessageLabelUpdateOne {
+	_u.mutation.AddModSeq(v)
 	return _u
 }
 
@@ -280,6 +328,12 @@ func (_u *MailboxMessageLabelUpdateOne) sqlSave(ctx context.Context) (_node *Mai
 	}
 	if value, ok := _u.mutation.AddedUID(); ok {
 		_spec.AddField(mailboxmessagelabel.FieldUID, field.TypeUint32, value)
+	}
+	if value, ok := _u.mutation.ModSeq(); ok {
+		_spec.SetField(mailboxmessagelabel.FieldModSeq, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedModSeq(); ok {
+		_spec.AddField(mailboxmessagelabel.FieldModSeq, field.TypeInt64, value)
 	}
 	_node = &MailboxMessageLabel{config: _u.config}
 	_spec.Assign = _node.assignValues
