@@ -12,6 +12,7 @@ import (
 	"github.com/emersion/go-smtp"
 
 	"github.com/zephyraoss/haitatsu/internal/bounce"
+	"github.com/zephyraoss/haitatsu/internal/certs"
 	"github.com/zephyraoss/haitatsu/internal/config"
 	"github.com/zephyraoss/haitatsu/internal/mailparse"
 	"github.com/zephyraoss/haitatsu/internal/mailstore"
@@ -52,7 +53,7 @@ func New(cfg config.SMTPConfig, domain string, tlsConfig *tls.Config, resolver *
 	server := smtp.NewServer(backend)
 	server.Addr = cfg.InboundAddr
 	server.Domain = domain
-	server.TLSConfig = tlsConfig
+	server.TLSConfig = certs.WithALPN(tlsConfig, "smtp")
 	server.ReadTimeout = 60 * time.Second
 	server.WriteTimeout = 60 * time.Second
 	server.MaxMessageBytes = opts.MaxMessageBytes

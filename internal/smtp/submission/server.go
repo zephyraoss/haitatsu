@@ -16,6 +16,7 @@ import (
 	"github.com/emersion/go-smtp"
 
 	passwordauth "github.com/zephyraoss/haitatsu/internal/auth"
+	"github.com/zephyraoss/haitatsu/internal/certs"
 	"github.com/zephyraoss/haitatsu/internal/config"
 	"github.com/zephyraoss/haitatsu/internal/database/ent"
 	"github.com/zephyraoss/haitatsu/internal/database/ent/apppassword"
@@ -37,6 +38,7 @@ type Options struct {
 }
 
 func New(cfg config.SubmissionConfig, domain string, tlsConfig *tls.Config, client *ent.Client, submission *outbound.Submission, opts Options) *Server {
+	tlsConfig = certs.WithALPN(tlsConfig, "smtp")
 	backend := &backend{
 		client:     client,
 		submission: submission,

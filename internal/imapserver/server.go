@@ -10,6 +10,7 @@ import (
 	goimapserver "github.com/emersion/go-imap/v2/imapserver"
 
 	passwordauth "github.com/zephyraoss/haitatsu/internal/auth"
+	"github.com/zephyraoss/haitatsu/internal/certs"
 	"github.com/zephyraoss/haitatsu/internal/config"
 	"github.com/zephyraoss/haitatsu/internal/database/ent"
 	"github.com/zephyraoss/haitatsu/internal/mailstore"
@@ -37,6 +38,7 @@ type Options struct {
 }
 
 func New(cfg config.IMAPConfig, tlsConfig *tls.Config, client *ent.Client, blobs MessageStore, store *mailstore.Store, m *metrics.Metrics, opts Options) *Server {
+	tlsConfig = certs.WithALPN(tlsConfig, "imap")
 	throttle := passwordauth.NewFailureThrottle(10, 10*time.Minute, 15*time.Minute).WithStore(client)
 	gate := ratelimit.NewConcurrencyGate(opts.MaxConnectionsPerIP)
 	server := goimapserver.New(&goimapserver.Options{
