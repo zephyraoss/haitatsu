@@ -86,9 +86,8 @@ func (c *Conn) handleSelect(tag string, dec *imapwire.Decoder, readOnly bool) er
 		}
 	}
 
-	if data.HighestModSeq != 0 {
-		code := imap.ResponseCode(fmt.Sprintf("HIGHESTMODSEQ %d", data.HighestModSeq))
-		if err := c.writeStatusResp("", &imap.StatusResponse{Type: imap.StatusResponseTypeOK, Code: code, Text: "Highest mod-sequence"}); err != nil {
+	if data.HighestModSeq != 0 || c.server.options.caps().Has(imap.CapCondStore) {
+		if err := c.writeHighestModSeq(data.HighestModSeq); err != nil {
 			return err
 		}
 	}

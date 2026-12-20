@@ -41,6 +41,7 @@ type Options struct {
 	//   - MOVE
 	//   - STATUS=SIZE
 	Caps imap.CapSet
+	ID   *imap.IDData
 	// Logger is a logger to print error messages. If nil, log.Default is used.
 	Logger Logger
 	// TLSConfig is a TLS configuration for STARTTLS. If nil, STARTTLS is

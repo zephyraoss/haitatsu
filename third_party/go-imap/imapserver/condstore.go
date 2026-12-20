@@ -39,16 +39,24 @@ func readModSeq(dec *imapwire.Decoder, zero bool) (uint64, error) {
 	return uint64(n), nil
 }
 
-func (c *Conn) highestModSeq() (imap.ResponseCode, error) {
+func (c *Conn) highestModSeq() (uint64, error) {
 	session, ok := c.session.(SessionCondStore)
 	if !ok {
-		return "", newClientBugError("CONDSTORE is not supported")
+		return 0, newClientBugError("CONDSTORE is not supported")
 	}
-	n, err := session.HighestModSeq()
-	if err != nil {
-		return "", err
+	return session.HighestModSeq()
+}
+
+func highestModSeqCode(n uint64) imap.ResponseCode {
+	return imap.ResponseCode(fmt.Sprintf("HIGHESTMODSEQ %d", n))
+}
+
+func (c *Conn) writeHighestModSeq(n uint64) error {
+	resp := &imap.StatusResponse{Type: imap.StatusResponseTypeOK, Code: "NOMODSEQ", Text: "No permanent mod-sequences"}
+	if n != 0 {
+		resp.Code, resp.Text = highestModSeqCode(n), "Highest mod-sequence"
 	}
-	return imap.ResponseCode(fmt.Sprintf("HIGHESTMODSEQ %d", n)), nil
+	return c.writeStatusResp("", resp)
 }
 
 func (c *Conn) enableCondStore() error {
@@ -59,11 +67,11 @@ func (c *Conn) enableCondStore() error {
 		return nil
 	}
 	if c.state == imap.ConnStateSelected {
-		code, err := c.highestModSeq()
+		n, err := c.highestModSeq()
 		if err != nil {
 			return err
 		}
-		if err := c.writeStatusResp("", &imap.StatusResponse{Type: imap.StatusResponseTypeOK, Code: code, Text: "Highest mod-sequence"}); err != nil {
+		if err := c.writeHighestModSeq(n); err != nil {
 			return err
 		}
 	}
@@ -197,8 +205,10 @@ func (w *UpdateWriter) WriteHighestModSeq(n uint64) error {
 	if !w.conn.enabled.Has(imap.CapCondStore) {
 		return nil
 	}
-	code := imap.ResponseCode(fmt.Sprintf("HIGHESTMODSEQ %d", n))
-	return w.conn.writeStatusResp("", &imap.StatusResponse{Type: imap.StatusResponseTypeOK, Code: code, Text: "Highest mod-sequence"})
+	if n == 0 {
+		return nil
+	}
+	return w.conn.writeHighestModSeq(n)
 }
 
 func (w *UpdateWriter) WriteRemoval(seq uint32, uid imap.UID) error {

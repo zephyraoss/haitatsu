@@ -70,7 +70,9 @@ func New(cfg config.IMAPConfig, tlsConfig *tls.Config, client *ent.Client, blobs
 			imap.CapUnselect:        {},
 			imap.CapChildren:        {},
 			imap.CapSpecialUse:      {},
+			imap.CapListExtended:    {},
 			imap.CapListStatus:      {},
+			imap.CapID:              {},
 			imap.CapStatusSize:      {},
 			imap.CapLiteralMinus:    {},
 			imap.CapSASLIR:          {},
@@ -78,6 +80,7 @@ func New(cfg config.IMAPConfig, tlsConfig *tls.Config, client *ent.Client, blobs
 			"THREAD=ORDEREDSUBJECT": {},
 			"THREAD=REFERENCES":     {},
 		},
+		ID:           &imap.IDData{Name: "haitatsu"},
 		TLSConfig:    tlsConfig,
 		InsecureAuth: tlsConfig == nil && cfg.AllowInsecureAuth,
 	})

@@ -48,7 +48,7 @@ func (c *Conn) handleLSub(dec *imapwire.Decoder) error {
 		return err
 	}
 
-	options := &imap.ListOptions{SelectSubscribed: true}
+	options := &imap.ListOptions{SelectSubscribed: true, SelectRecursiveMatch: true}
 	w := &ListWriter{
 		conn: c,
 		lsub: true,
@@ -107,9 +107,15 @@ func (c *Conn) writeLSub(data *imap.ListData) error {
 	enc := newResponseEncoder(c)
 	defer enc.end()
 
+	attrs := make([]imap.MailboxAttr, 0, len(data.Attrs))
+	for _, attr := range data.Attrs {
+		if attr != imap.MailboxAttrSubscribed {
+			attrs = append(attrs, attr)
+		}
+	}
 	enc.Atom("*").SP().Atom("LSUB").SP()
-	enc.List(len(data.Attrs), func(i int) {
-		enc.MailboxAttr(data.Attrs[i])
+	enc.List(len(attrs), func(i int) {
+		enc.MailboxAttr(attrs[i])
 	})
 	enc.SP()
 	if data.Delim == 0 {

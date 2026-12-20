@@ -1208,3 +1208,72 @@ func containsAttr(attrs []imap.MailboxAttr, want imap.MailboxAttr) bool {
 	}
 	return false
 }
+
+func (h *harness) wireAnonymous() *wireSession {
+	h.t.Helper()
+	conn, err := net.DialTimeout("tcp", h.addr, 5*time.Second)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(func() { conn.Close() })
+	w := &wireSession{h.t, conn, bufio.NewReader(conn)}
+	w.line()
+	return w
+}
+
+func TestIDBeforeLogin(t *testing.T) {
+	h := newHarness(t)
+	w := h.wireAnonymous()
+	w.command("CAPABILITY", " ID", "a OK")
+	w.command(`ID ("name" "iPhone Mail" "version" "20B110" "os" "iOS" "os-version" NIL)`, `* ID ("name" "haitatsu")`, "a OK")
+	w.command("ID NIL", `* ID ("name" "haitatsu")`, "a OK")
+	w.command(`ID ("name")`, "a BAD")
+	w.command("LOGIN alice@example.test "+testPassword, "a OK")
+	w.command("ID NIL", "* ID", "a OK")
+}
+
+func TestSelectReportsModSeqForEmptyAndUntrackedFolders(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	w := h.wire()
+	w.command("CREATE Empty", "a OK")
+	w.command("ENABLE CONDSTORE", "a OK")
+	w.command("SELECT Empty", "[HIGHESTMODSEQ 1]", "a OK")
+	empty, err := h.store.FolderByName(ctx, h.mbox.ID, "Empty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.client.Folder.UpdateOne(empty).SetHighestModSeq(0).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	reply := w.command("SELECT Empty", "[NOMODSEQ]", "a OK")
+	if strings.Contains(reply, "HIGHESTMODSEQ") {
+		t.Fatalf("untracked folder reported a mod-sequence: %s", reply)
+	}
+}
+
+func TestListExtended(t *testing.T) {
+	h := newHarness(t)
+	w := h.wire()
+	w.command("CAPABILITY", "LIST-EXTENDED", "a OK")
+	w.command("CREATE Labels/Work", "a OK")
+	reply := w.command(`LIST (SUBSCRIBED) "" "*"`, `\Subscribed) "/" INBOX`, `"/" "Labels/Work"`, "a OK")
+	if strings.Contains(reply, `"/" "Labels"\r\n`) {
+		t.Fatalf("unsubscribed label root listed: %s", reply)
+	}
+	reply = w.command(`LIST (SPECIAL-USE) "" "*"`, `\Sent`, `\Trash`, "a OK")
+	if strings.Contains(reply, "INBOX") || strings.Contains(reply, "Work") {
+		t.Fatalf("non special-use mailbox listed: %s", reply)
+	}
+	w.command(`LIST (SUBSCRIBED RECURSIVEMATCH) "" "%"`, `"/" "Labels" (CHILDINFO ("SUBSCRIBED"))`, "a OK")
+	reply = w.command(`LSUB "" "%"`, `* LSUB (\Noselect \HasChildren) "/" "Labels"`, "* LSUB (\\HasNoChildren) \"/\" INBOX", "a OK")
+	if strings.Contains(reply, `\Subscribed`) || strings.Contains(reply, "CHILDINFO") {
+		t.Fatalf("LSUB leaked LIST-EXTENDED data: %s", reply)
+	}
+	reply = w.command(`LIST "" "*" RETURN (SUBSCRIBED CHILDREN SPECIAL-USE)`, `(\Sent \HasNoChildren \Subscribed)`, `(\Noselect \HasChildren) "/" "Labels"`, "a OK")
+	if strings.Contains(reply, `\HasChildren \Subscribed) "/" "Labels"`) {
+		t.Fatalf("label root marked subscribed: %s", reply)
+	}
+	w.command(`LIST "" ("INBOX" "Sent") RETURN (STATUS (MESSAGES))`, `"/" INBOX`, `"/" "Sent"`, "* STATUS INBOX (MESSAGES 0)", "a OK")
+	w.command(`LIST (RECURSIVEMATCH) "" "*"`, "a BAD")
+}

@@ -3,6 +3,7 @@ package imapserver
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -274,12 +275,25 @@ func (s *session) List(w *goimapserver.ListWriter, ref string, patterns []string
 	if len(patterns) == 0 {
 		return w.WriteList(&imap.ListData{Delim: '/', Mailbox: "", Attrs: []imap.MailboxAttr{imap.MailboxAttrNoSelect}})
 	}
+	if options == nil {
+		options = &imap.ListOptions{}
+	}
 	for _, name := range names {
 		if !matchesAny(name, ref, patterns) {
 			continue
 		}
 		data := &imap.ListData{Mailbox: name, Delim: '/', Attrs: s.listAttrs(name, names)}
-		if options != nil && options.ReturnStatus != nil && !isLabelRoot(name) {
+		descendantMatches := options.SelectRecursiveMatch && s.hasSelectedDescendant(name, names, options)
+		if !selectedByListOptions(name, data.Attrs, options) && !descendantMatches {
+			continue
+		}
+		if descendantMatches {
+			data.ChildInfo = &imap.ListDataChildInfo{Subscribed: true}
+		}
+		if isSubscribed(name) && (options.SelectSubscribed || options.ReturnSubscribed) {
+			data.Attrs = append(data.Attrs, imap.MailboxAttrSubscribed)
+		}
+		if options.ReturnStatus != nil && !isLabelRoot(name) {
 			status, err := s.Status(name, options.ReturnStatus)
 			if err == nil {
 				data.Status = status
@@ -290,6 +304,38 @@ func (s *session) List(w *goimapserver.ListWriter, ref string, patterns []string
 		}
 	}
 	return nil
+}
+
+func isSubscribed(name string) bool {
+	return !isLabelRoot(name)
+}
+
+func selectedByListOptions(name string, attrs []imap.MailboxAttr, options *imap.ListOptions) bool {
+	if options.SelectSubscribed && !isSubscribed(name) {
+		return false
+	}
+	if options.SelectSpecialUse && !slices.ContainsFunc(attrs, isSpecialUseAttr) {
+		return false
+	}
+	return true
+}
+
+func (s *session) hasSelectedDescendant(name string, names []string, options *imap.ListOptions) bool {
+	for _, other := range names {
+		if strings.HasPrefix(other, name+"/") && selectedByListOptions(other, s.listAttrs(other, names), options) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSpecialUseAttr(attr imap.MailboxAttr) bool {
+	switch attr {
+	case imap.MailboxAttrAll, imap.MailboxAttrArchive, imap.MailboxAttrDrafts, imap.MailboxAttrFlagged,
+		imap.MailboxAttrJunk, imap.MailboxAttrSent, imap.MailboxAttrTrash, imap.MailboxAttrImportant:
+		return true
+	}
+	return false
 }
 
 func isLabelRoot(name string) bool {

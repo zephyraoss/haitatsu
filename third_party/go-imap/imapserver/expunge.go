@@ -29,9 +29,13 @@ func (c *Conn) expunge(uids *imap.UIDSet, code *imap.ResponseCode) error {
 		return err
 	}
 	if w.expunged && c.enabled.Has(imap.CapQResync) {
-		var err error
-		*code, err = c.highestModSeq()
-		return err
+		n, err := c.highestModSeq()
+		if err != nil {
+			return err
+		}
+		if n != 0 {
+			*code = highestModSeqCode(n)
+		}
 	}
 	return nil
 }
