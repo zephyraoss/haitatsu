@@ -1,7 +1,7 @@
 # Haitatsu
 
 > [!IMPORTANT]
-> Haitatsu has moved to Tangled, https://tangled.org/stampless.org/haitatsu
+> Haitatsu has moved to Tangled, https://tangled.org/stampless.org/haitatsu <br/>
 > Please make changes and issues on Tangled.
 
 Haitatsu is a simple email server written in Go. It receives and stores mail, exposes IMAP and SMTP submission for clients, and provides a REST API for trusted backend services to manage mailboxes and messages.
